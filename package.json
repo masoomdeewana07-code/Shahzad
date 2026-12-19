@@ -1,69 +1,27 @@
 {
-  "name": "bot-wa",
-  "version": "2.6.9",
+  "name": "shahzad-md",
+  "version": "1.0.0",
+  "description": "SHAHZAD-MD WhatsApp Multi-Device Bot",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
-    "start:dev": "nodemon -e ts,tsx --exec \"ts-node --project ./tsconfig.json -r tsconfig-paths/register src/main.ts\"",
-    "audit": "ts-node --project ./tsconfig.json -r tsconfig-paths/register src/tests/audit.ts",
-    "start": "ts-node --project ./tsconfig.json -r tsconfig-paths/register src/main.ts",
-    "pm2": "ts-node --project ./tsconfig.json -r tsconfig-paths/register src/main.ts",
-    "server": "ts-node --project ./tsconfig.json -r tsconfig-paths/register src/main.ts --server"
-  },
-  "homepage": "https://github.com/Paiiss/bot-wa/#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Paiiss/bot-wa.git"
-  },
-  "bugs": {
-    "url": "https://github.com/Paiiss/bot-wa/issues"
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "test": "node --test tests/*.test.js"
   },
   "keywords": [
-    "Bot",
-    "wa-bot",
-    "baileys",
-    "websocket",
     "whatsapp",
-    "sticker"
+    "bot",
+    "baileys",
+    "multi-device",
+    "shahzad-md"
   ],
-  "author": {
-    "name": "Paiiss"
-  },
-  "license": "Apache-2.0",
-  "description": "SHAHZAD MD WhatsApp Bot",
+  "license": "ISC",
   "dependencies": {
-    "@adiwajshing/baileys": "5.0.0",
-    "@hapi/boom": "^9.1.4",
-    "@types/glob": "^7.2.0",
-    "@types/qrcode": "^1.4.2",
-    "axios": "^0.24.0",
-    "baileys-pair": "npm:@whiskeysockets/baileys@^6.7.21",
-    "bluebird": "^3.7.2",
-    "chalk": "^4.1.2",
-    "cheerio": "^1.0.0-rc.10",
-    "crypto": "^1.0.1",
-    "express": "^4.18.1",
-    "express-rate-limit": "^6.11.2",
-    "file-type": "^17.1.1",
-    "form-data": "^4.0.0",
-    "glob": "^7.2.0",
-    "human-readable": "^0.2.1",
-    "knex": "^1.0.1",
-    "moment": "^2.29.3",
-    "moment-timezone": "^0.5.34",
-    "mongoose": "^6.7.2",
-    "ms": "^2.1.3",
-    "node-cron": "^3.0.0",
-    "node-fetch": "^2.6.7",
-    "pino": "^7.6.2",
-    "qrcode": "^1.5.0",
-    "qrcode-terminal": "^0.12.0",
-    "uuid": "^8.3.2",
-    "youtubei": "^0.0.1-rc.27"
-  },
-  "devDependencies": {
-    "@types/node": "^20.19.43",
-    "dotenv": "^10.0.0",
-    "ts-node": "^10.4.0",
-    "tsconfig-paths": "^3.12.0",
-    "typescript": "^4.5.4"
+    "@whiskeysockets/baileys": "^6.7.0",
+    "dotenv": "^16.4.5",
+    "pino": "^9.0.0"
   }
 }
