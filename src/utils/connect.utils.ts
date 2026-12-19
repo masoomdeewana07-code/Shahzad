@@ -1,4 +1,4 @@
-import makeWASocket, { ConnectionState, DisconnectReason, useMultiFileAuthState, WAMessage, fetchLatestBaileysVersion, WASocket, PresenceData, MessageUpsertType } from '@adiwajshing/baileys'
+import makeWASocket, { ConnectionState, DisconnectReason, useMultiFileAuthState, WAMessage, fetchLatestBaileysVersion, WASocket, PresenceData, MessageUpsertType } from 'baileys-pair'
 import { CommandHandler } from '@handlers/command.handler'
 import { Boom } from '@hapi/boom'
 import chalk from 'chalk'
@@ -6,6 +6,7 @@ import P from 'pino'
 import { GroupHandler } from '@handlers/group.handler'
 import { Ipresence, protoType } from '@constants'
 import { PresenceHandler } from '@handlers/presence.handler'
+import { setSelf } from '../lib/perm'
 protoType()
 
 console.log(chalk.whiteBright('╭─── [ LOG ]'))
@@ -28,6 +29,7 @@ export const startConnection = async () => {
         version,
     })
     client.ev.on('creds.update', saveCreds)
+    client.ev.on('connection.update', (u) => u.connection === 'open' && setSelf(client.user))
 
     commandHandler.registerCommand()
     client.ev.on('messages.upsert', (m: { messages: WAMessage[]; type: MessageUpsertType }) => {
@@ -42,8 +44,8 @@ export const startConnection = async () => {
         const { connection, lastDisconnect, qr } = update
         if (global.opts['server']) global.qr_code = qr || 'invalid'
         if (connection === 'close') {
-            if ((lastDisconnect.error as Boom)?.output?.statusCode !== DisconnectReason.loggedOut) {
-                startConnection()
+            if ((lastDisconnect?.error as Boom)?.output?.statusCode !== DisconnectReason.loggedOut) {
+                setTimeout(() => startConnection().catch((e) => console.log('reconnect failed:', e?.message)), 3000)
             } else {
                 console.log('connection closed')
             }

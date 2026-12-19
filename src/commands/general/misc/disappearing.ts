@@ -1,4 +1,4 @@
-import { WA_DEFAULT_EPHEMERAL } from '@adiwajshing/baileys'
+import { WA_DEFAULT_EPHEMERAL } from 'baileys-pair'
 import { ICommand } from '@constants'
 
 export default {

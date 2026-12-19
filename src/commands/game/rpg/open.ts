@@ -31,7 +31,7 @@ ${[prefix]}open mythic 3`
         let type = (args[0] || '').toLowerCase()
         let count = Math.floor(isNumber(args[1]) ? Math.min(Math.max(parseInt(args[1]), 1), Number.MAX_SAFE_INTEGER) : 1) * 1
         if (!(type in listCrate))
-            return client.sendMessage(from, {
+            return (client as any).sendMessage(from, {
                 text: `*––––『 OPEN CRATES 』––––*`,
                 footer: info,
                 buttons: [

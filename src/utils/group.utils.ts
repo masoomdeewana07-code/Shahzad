@@ -1,4 +1,4 @@
-import { WASocket } from '@adiwajshing/baileys'
+import { WASocket } from 'baileys-pair'
 import { groupMongo } from '@schema'
 import fs from 'fs'
 import toMs from 'ms'

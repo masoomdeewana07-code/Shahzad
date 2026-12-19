@@ -29,7 +29,7 @@ export default {
                     rows: a,
                 })
             }
-            return client.sendMessage(from, {
+            return (client as any).sendMessage(from, {
                 title: `*––––『 BLACKSMITHS 』––––*`,
                 text: '👴🏽⛏️ : Hello, welcome to blacksmith?, see the list below what I can make!',
                 footer,
@@ -55,7 +55,7 @@ export default {
             for (let i = 0; i < __obj.length; i++) {
                 __ar[0].rows.push({ title: __obj[i], rowId: prefix + command + ` ${__obj[i]}` })
             }
-            return client.sendMessage(from, {
+            return (client as any).sendMessage(from, {
                 title: `*––––『 BLACKSMITHS 』––––*`,
                 text: '!',
                 footer,

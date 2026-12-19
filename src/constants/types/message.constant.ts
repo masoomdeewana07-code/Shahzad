@@ -1,4 +1,4 @@
-import { GroupMetadata, proto } from '@adiwajshing/baileys'
+import { GroupMetadata, proto } from 'baileys-pair'
 
 export interface MessageSerialize {
     id?: string
@@ -25,6 +25,7 @@ export interface MessageSerialize {
 }
 
 export interface MessageQuote {
+    participant?: string
     key?: { id: string; fromMe: boolean; remoteJid: string }
     message?: proto.IMessage
     download?: () => Promise<Buffer>

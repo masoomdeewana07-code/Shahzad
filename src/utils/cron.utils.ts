@@ -3,7 +3,7 @@ import { deletePremium } from '@utils/premium.utils'
 import { resetAllLimit } from '@utils/user.utils'
 import color from 'chalk'
 import fs from 'fs'
-import { WASocket } from '@adiwajshing/baileys'
+import { WASocket } from 'baileys-pair'
 import { leaveGroup } from '@utils/group.utils'
 import { groupMongo } from '@schema'
 

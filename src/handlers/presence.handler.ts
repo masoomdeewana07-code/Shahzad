@@ -1,4 +1,4 @@
-import { WASocket } from '@adiwajshing/baileys'
+import { WASocket } from 'baileys-pair'
 import { setAfk } from '@utils/user.utils'
 import afk from '../data/afk.json'
 import { Ipresence } from '@constants'

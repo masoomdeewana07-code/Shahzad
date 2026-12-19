@@ -3,6 +3,7 @@
   "version": "2.6.9",
   "scripts": {
     "start:dev": "nodemon -e ts,tsx --exec \"ts-node --project ./tsconfig.json -r tsconfig-paths/register src/main.ts\"",
+    "audit": "ts-node --project ./tsconfig.json -r tsconfig-paths/register src/tests/audit.ts",
     "start": "ts-node --project ./tsconfig.json -r tsconfig-paths/register src/main.ts",
     "pm2": "ts-node --project ./tsconfig.json -r tsconfig-paths/register src/main.ts",
     "server": "ts-node --project ./tsconfig.json -r tsconfig-paths/register src/main.ts --server"
