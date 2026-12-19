@@ -7,7 +7,8 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "start": "node index.js",
+    "start": "node server.js",
+    "bot": "node index.js",
     "server": "node server.js",
     "test": "node --test tests/*.test.js"
   },
