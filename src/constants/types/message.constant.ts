@@ -15,7 +15,7 @@ export interface MessageSerialize {
     mentions?: string[]
     quoted?: MessageQuote
     body?: string
-    messageTimestamp?: number | Long.Long
+    messageTimestamp?: number | import('long')
     reply?: (text: string, q?: boolean) => Promise<proto.WebMessageInfo>
     button?: (text: string, button?: proto.IHydratedTemplateButton[]) => Promise<proto.WebMessageInfo>
     error?: (text: string, q?: boolean) => Promise<proto.WebMessageInfo>
