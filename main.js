@@ -5,6 +5,7 @@ const { loadCommands } = require("./handlers/command");
 const { handleMessage } = require("./handlers/message");
 const { handleSocketError } = require("./handlers/error");
 const { SessionManager, listSessions } = require("./lib/sessionManager");
+const { readMode } = require("./lib/modeStore");
 
 function ensureBaseDirs() {
   for (const dir of [
@@ -25,7 +26,7 @@ async function startBot(sessionIds = []) {
 
   const commands = loadCommands(path.join(__dirname, "commands"));
   const manager = new SessionManager();
-  const runtime = { prefix: config.prefix, mode: "public" };
+  const runtime = { prefix: config.prefix, mode: readMode("public") };
 
   const existing = listSessions();
   const targets = [...new Set(["default", ...existing, ...sessionIds])];
