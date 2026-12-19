@@ -1,30 +1,14 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>SHAHZAD MD — Pairing Portal</title>
-  <style>
-    body { margin: 0; background: #050807; color: #d8fff0; font-family: monospace; padding: 20px; }
-    .box { max-width: 520px; margin: 0 auto; border: 1px solid #00ff88; border-radius: 12px; padding: 20px; background: #0b1410; }
-    input, button { width: 100%; box-sizing: border-box; padding: 12px; margin-top: 10px; border-radius: 8px; font-family: inherit; }
-    input { background: #060c09; color: #fff; border: 1px solid #1e5f43; }
-    button { background: #00d977; color: #04110b; font-weight: 700; border: 0; cursor: pointer; }
-    .code { font-size: 28px; letter-spacing: 6px; text-align: center; margin: 16px 0; color: #00ff9d; }
-    a { color: #00ff9d; }
-  </style>
-</head>
-<body>
-  <div class="box">
-    <h2>SHAHZAD MD PAIRING PORTAL</h2>
-    <div id="meta">Loading status...</div>
-    <input id="sessionId" placeholder="Session ID (e.g. default or user_92312...)" value="default" />
-    <input id="phone" placeholder="WhatsApp number with country code (e.g. 923124214063)" />
-    <button id="btn">Generate Pairing Code</button>
-    <div class="code" id="code">--------</div>
-    <div id="msg"></div>
-    <p><a id="channelLink" href="#" target="_blank" rel="noreferrer">Official WhatsApp Channel</a></p>
-  </div>
-  <script src="/app.js"></script>
-</body>
-</html>
+const { startBot } = require("./main");
+const { startHealthServer } = require("./health");
+const { handleFatalError } = require("./handlers/error");
+
+startHealthServer();
+
+process.on("uncaughtException", (err) => handleFatalError("uncaughtException", err));
+process.on("unhandledRejection", (err) => handleFatalError("unhandledRejection", err));
+
+startBot()
+  .then(({ commands, runtime }) => {
+    console.log(`SHAHZAD MD ready | Mode: ${runtime.mode} | Commands: ${commands.size}`);
+  })
+  .catch((err) => handleFatalError("startBot", err));
