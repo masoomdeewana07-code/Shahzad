@@ -7,7 +7,15 @@ import connect from './server'
 clearSession()
 mongodb(process.env.MONGODB_URL)
 
-startConnection().then(async (client) => {
-    if (global.opts['server']) connect()
-    await autonodecron(client)
-})
+// Start the website first so it stays up even if the main bot connection fails.
+if (global.opts['server']) connect()
+
+startConnection()
+    .then(async (client) => {
+        await autonodecron(client)
+    })
+    .catch((e) => console.log('Main bot failed to start:', e?.message))
+
+// Keep the website and pairing sessions alive if a bot task rejects (e.g. database unavailable).
+process.on('unhandledRejection', (e: any) => console.log('Unhandled rejection:', e?.message || e))
+process.on('uncaughtException', (e: any) => console.log('Uncaught exception:', e?.message || e))
