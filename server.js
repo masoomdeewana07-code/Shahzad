@@ -26,8 +26,9 @@ async function startServer() {
   app.use("/api", limiter, ownerAuth, createPairingRouter({ manager, commands, runtime }));
   app.use("/", ownerAuth, express.static(path.join(__dirname, "web/public")));
 
-  app.listen(config.port, "0.0.0.0", () => {
-    console.log(`${config.botName} pairing portal running on port ${config.port}`);
+  const port = Number(process.env.PORT || config.port || 8080);
+  app.listen(port, "0.0.0.0", () => {
+    console.log(`${config.botName} pairing portal running on port ${port}`);
   });
 }
 
