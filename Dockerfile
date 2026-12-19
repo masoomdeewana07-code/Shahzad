@@ -22,6 +22,7 @@ COPY . .
 
 COPY config.json.example /allen/config.json
 
-EXPOSE 5000
+ENV NODE_ENV=production
+EXPOSE 8080
 
 CMD ["npm", "run", "server"]

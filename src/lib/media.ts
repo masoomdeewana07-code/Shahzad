@@ -12,7 +12,7 @@ export const rm = (...files: string[]) => files.forEach((f) => fs.promises.unlin
 
 export class MediaError extends Error {}
 
-const run = (cmd: string, args: string[], timeout = 120000): Promise<string> =>
+export const run = (cmd: string, args: string[], timeout = 120000): Promise<string> =>
     new Promise((resolve, reject) => {
         const p = spawn(cmd, args)
         let out = ''

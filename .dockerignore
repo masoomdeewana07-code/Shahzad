@@ -1,0 +1,7 @@
+node_modules
+mysession
+session
+botdata
+.env
+.git
+*.log
