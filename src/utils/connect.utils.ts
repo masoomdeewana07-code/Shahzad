@@ -20,7 +20,7 @@ export const startConnection = async () => {
     let client: WASocket
     const { version, isLatest } = await fetchLatestBaileysVersion()
     console.log(chalk.whiteBright('├'), chalk.keyword('aqua')('[  STATS  ]'), `using WA v${version.join('.')}, isLatest: ${isLatest}`)
-    const { state, saveCreds } = await useMultiFileAuthState('./mysession')
+    const { state, saveCreds } = await useMultiFileAuthState(process.env.AUTH_DIR || (process.env.RAILWAY_VOLUME_MOUNT_PATH ? require('path').join(process.env.RAILWAY_VOLUME_MOUNT_PATH, 'mysession') : './mysession'))
     client = makeWASocket({
         logger: P({ level: 'error' }),
         printQRInTerminal: true,

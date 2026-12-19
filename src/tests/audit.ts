@@ -3,7 +3,6 @@
  * Run: npm run audit      (needs ffmpeg + internet for the media/network checks)
  */
 process.env.OWNER_NUMBER = '923001111111'
-process.env.OWNER_NAME = 'SHAHZAD'
 process.env.DATA_DIR = require('os').tmpdir() + '/shahzad-audit-' + Date.now()
 import fs from 'fs'
 import { execFileSync } from 'child_process'
@@ -13,6 +12,10 @@ import { GroupHandler } from '@handlers/group.handler'
 import { hooks } from '../lib/wa'
 import * as store from '../lib/store'
 import { catalog } from '../commands/core/menu'
+import axios from 'axios'
+import { BRAND, resetMenuDpCache, getMenuDp } from '../lib/brand'
+import { COMMAND_EMOJI, emojiFor } from '../lib/reactions'
+import { setSelf } from '../lib/perm'
 
 const OWNER = '923001111111@s.whatsapp.net'
 const BOT = '15550000000@s.whatsapp.net'
@@ -32,13 +35,14 @@ const resetGroup = () => {
 }
 let sent: { jid: string; c: any; o?: any }[] = []
 let calls: string[] = []
+let keepReact = false
 let botIsAdmin = true
 let removeStatus = '200'
 
 const client: any = {
     user: { id: '15550000000:7@s.whatsapp.net' },
     ws: { readyState: 1 },
-    sendMessage: async (jid, c, o) => (sent.push({ jid, c, o }), { key: { id: 'X' + sent.length, remoteJid: jid } }),
+    sendMessage: async (jid, c, o) => ((c.react && !keepReact) || sent.push({ jid, c, o }), { key: { id: 'X' + sent.length, remoteJid: jid } }),
     groupMetadata: async () => ({ id: G, subject: 'Test Group', owner: OWNER, desc: 'desc', participants: participants.map((p) => (p.id === BOT ? { ...p, admin: botIsAdmin ? 'admin' : null } : p)) }),
     groupParticipantsUpdate: async (_g, jids, action) => {
         calls.push(`${action}:${jids.join(',')}`)
@@ -55,6 +59,18 @@ const client: any = {
     groupLeave: async (id) => void calls.push('leave:' + id),
     groupAcceptInvite: async () => '120363999@g.us',
     updateBlockStatus: async (j, a) => void calls.push(a + ':' + j),
+    onWhatsApp: async (n) => [{ jid: n + '@s.whatsapp.net', exists: true }],
+    profilePictureUrl: async (jid) => {
+        if (jid === M(9)) throw Object.assign(new Error('not-authorized'), { data: 401 })
+        if (jid === M(8)) throw Object.assign(new Error('item-not-found'), { data: 404 })
+        return BRAND.menuDpUrl
+    },
+    groupGetInviteInfo: async (code) => {
+        calls.push('invite:' + code)
+        if (code === 'BADCODE0000000000000000') throw new Error('gone')
+        return { id: '120363777000000001@g.us', subject: 'Invited Group', size: 42, owner: M(3) }
+    },
+    query: async (n) => void calls.push('query:' + n.attrs.xmlns + ':' + n.content[0].tag + ':' + n.content[0].content.length),
     updateProfileName: async (n) => void calls.push('name:' + n),
     updateProfileStatus: async (n) => void calls.push('bio:' + n),
 }
@@ -108,13 +124,33 @@ const gotSticker = () => sent.find((s) => s.c.sticker)?.c.sticker as Buffer | un
 // ---- menu / info
 T('menu', async () => {
     await say('.menu', as(ADMIN))
+    const img = sent.find((x) => x.c.image)
+    must(img, 'no image menu')
+    const dp = await getMenuDp()
+    must(dp && Buffer.compare(img!.c.image, dp.buf) === 0, 'menu image is not the official DP')
+    const cap: string = img!.c.caption
+    must(cap.length <= 1000, 'caption too long ' + cap.length)
+    for (const x of [BRAND.botName, BRAND.ownerName, BRAND.version, 'Prefix: .', BRAND.channel.name, BRAND.channel.link, BRAND.channel.jid, 'verified', 'Online', 'Uptime']) must(cap.includes(x), 'caption lacks ' + x)
+    must(cap.includes(`Commands: ${commands.size} registered`), 'count mismatch')
+    must(!JSON.stringify(img!.c.contextInfo).includes('orwarded'), 'forwarding provenance faked')
+    must(img!.c.contextInfo.externalAdReply.sourceUrl === BRAND.channel.link, 'link card')
     const all = texts()
-    must(/SHAHZAD MD/.test(all) && /923001111111/.test(all), 'header missing')
-    must(new RegExp(`Commands: \\*${commands.size}\\*`).test(all), 'count mismatch')
     const missing: string[] = []
     commands.forEach((_c, n) => !all.includes('.' + n + ' ') && !all.includes('.' + n + '\n') && missing.push(String(n)))
     must(!missing.length, 'not listed: ' + missing.join(','))
-    return `lists all ${commands.size} registered commands with real count`
+    await say('.menu', { dm: true, sender: ADMIN }); must(sent.some((x) => x.c.image), 'no menu in DM')
+    return `image (official DP, source ${dp!.source}) + caption ${cap.length} chars, real count ${commands.size}, all commands listed, works in group and DM, no forwarded flag`
+})
+T('menu-fallback', async () => {
+    const orig = axios.get
+    ;(axios as any).get = async () => { throw new Error('offline') }
+    try {
+        resetMenuDpCache(); await say('.menu', as(ADMIN))
+        const img = sent.find((x) => x.c.image); must(img && img.c.image.length > 10000, 'no fallback image')
+        ;(axios as any).get = async () => ({ data: Buffer.from('<html>not an image</html>') })
+        resetMenuDpCache(); const d = await getMenuDp(); must(d && d.source !== 'live', 'accepted non-image')
+    } finally { (axios as any).get = orig; resetMenuDpCache() }
+    return 'offline or non-image response falls back to the cached/bundled copy of the same official image'
 })
 T('m help', async () => {
     for (const a of ['.m', '.help']) must((await say(a, as(ADMIN))).length >= 2, a + ' produced no menu')
@@ -123,7 +159,81 @@ T('m help', async () => {
 T('ping', async () => ((await say('.ping', as(ADMIN))), must(/Pong|Pinging/.test(texts()), 'no pong'), 'replies pong'))
 T('alive', async () => (await say('.alive', as(ADMIN)), must(/alive/.test(texts()) && /Connected/.test(texts()), 'bad'), 'ok'))
 T('runtime', async () => (await say('.runtime', as(ADMIN)), must(/Runtime/.test(texts()), 'bad'), 'ok'))
-T('owner', async () => (await say('.owner', as(ADMIN)), must(sent[0]?.c.contacts?.contacts?.[0]?.vcard.includes('923001111111'), 'no vcard'), 'sends configured owner vcard'))
+T('owner', async () => {
+    await say('.owner', as(ADMIN))
+    must(sent[0]?.c.contacts?.contacts?.[0]?.vcard.includes('923001111111'), 'no vcard')
+    must(texts().includes(BRAND.ownerName) && texts().includes('923001111111@s.whatsapp.net (verified') && !texts().includes('@newsletter'), 'owner text: ' + texts())
+    return 'vcard + verified owner JID (onWhatsApp), owner name from config, never the channel JID'
+})
+T('jid', async () => {
+    await say('.jid', as(ADMIN)); must(texts().includes('Group JID: ' + G), 'group jid')
+    await say('.jid', { dm: true, sender: ADMIN, from: ADMIN }); must(texts().includes('Chat JID: ' + ADMIN), 'dm jid')
+    await say('.jid', { ...as(ADMIN), quoted: { conversation: 'x' }, quotedParticipant: M(2) }); must(texts().includes('User JID: ' + M(2)), 'reply jid')
+    await say('.jid https://chat.whatsapp.com/ABCDEFGHIJKLMNOPQRSTUV', as(ADMIN)); must(calls.includes('invite:ABCDEFGHIJKLMNOPQRSTUV') && texts().includes('120363777000000001@g.us') && !calls.some((c) => c.startsWith('join')), 'invite info')
+    await say('.jid https://chat.whatsapp.com/BADCODE0000000000000000', as(ADMIN)); must(/Could not read/.test(texts()), 'bad invite')
+    await say('.jid https://example.com/x', as(ADMIN)); must(/not a WhatsApp group invite/.test(texts()) && !calls.length, 'arbitrary url')
+    await say('.getjid', as(ADMIN)); must(texts().includes(G), 'getjid alias')
+    return 'chat/group/reply/invite-link (groupGetInviteInfo, never joins)/bad link/arbitrary URL'
+})
+T('myjid', async () => (setSelf(client.user), await say('.myjid', as(ADMIN)), must(texts().includes('Your JID: ' + ADMIN) && texts().includes('15550000000@s.whatsapp.net'), texts()), 'sender and bot JID'))
+T('groupjid', async () => (await say('.groupjid', as(ADMIN)), must(texts().includes(G), 'g'), await say('.groupjid', { dm: true, sender: ADMIN }), must(/only be used in groups/.test(texts()), 'dm'), 'group JID; refused in DM'))
+T('ownerjid', async () => (await say('.ownerjid', as(M(1))), must(texts().includes('923001111111@s.whatsapp.net (verified') && texts().includes('15550000000@s.whatsapp.net') && !texts().includes('@newsletter') && !texts().includes(BRAND.channel.jid), texts()), 'verified owner and bot JID, no channel JID'))
+T('channel channelinfo', async () => {
+    for (const c of ['.channel', '.channelinfo']) { await say(c, as(M(1))); const t = texts(); must(t.includes('Channel Name: Shahzad Zakhmi') && t.includes('120363412390960714@newsletter') && t.includes('https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22'), c) }
+    return 'exact name, JID and link'
+})
+T('dp pic getpp', async () => {
+    for (const c of ['.dp', '.pic', '.getpp']) { await say(c, { ...as(ADMIN), quoted: { conversation: 'x' }, quotedParticipant: M(2) }); must(sent[0]?.c.image?.length > 10000 && sent[0].c.caption.includes(M(2)), c + ' no image') }
+    await say('.dp', { ...as(ADMIN), quoted: { conversation: 'x' }, quotedParticipant: M(9) }); must(/privacy/.test(texts()) && !sent.some((x) => x.c.image), 'privacy')
+    await say('.pic', { ...as(ADMIN), quoted: { conversation: 'x' }, quotedParticipant: M(8) }); must(/no profile picture/.test(texts()), 'none')
+    await say('.getpp', as(ADMIN)); must(/Reply/.test(texts()), 'getpp needs target')
+    return 'sends the picture bytes returned by profilePictureUrl; clear messages for hidden/missing pictures'
+})
+T('grouppic', async () => (await say('.grouppic', as(ADMIN)), must(sent[0]?.c.image && sent[0].c.caption.includes(G), 'g'), 'group picture'))
+T('piclink', async () => {
+    await say('.piclink', { ...as(ADMIN), quoted: { conversation: 'x' }, quotedParticipant: M(2) })
+    must(/https:\/\/files\.catbox\.moe\/\S+\.(jpg|png)/.test(texts()), texts())
+    const url = texts().match(/https:\/\/files\.catbox\.moe\/\S+/)![0]
+    const r = await axios.get(url, { responseType: 'arraybuffer' }); must(r.data.length > 10000, 'uploaded file not retrievable')
+    await say('.piclink', { ...as(ADMIN), quoted: { conversation: 'x' }, quotedParticipant: M(9) }); must(/privacy/.test(texts()), 'privacy')
+    return 'real upload to catbox.moe, URL fetched back (' + r.data.length + ' bytes)'
+})
+T('setpp', async () => {
+    const m = media('imageMessage', 'img.png')
+    await say('.setpp', { ...as(M(1)), media: m }); must(/only for the bot owner/.test(texts()) && !calls.length, 'not gated')
+    await say('.setpp', { ...as(OWNER), media: m }); must(calls[0]?.startsWith('query:w:profile:picture:picture:') && Number(calls[0].split(':').pop()) > 500, calls.join() + texts())
+    await say('.setpp', as(OWNER)); must(/Reply to an image/.test(texts()), 'validation')
+    return 'owner only; resizes to 640x640 JPEG and builds the profile-picture IQ (not run against live WhatsApp)'
+})
+T('groupinfo', async () => (resetGroup(), await say('.groupinfo', as(M(1))), must(/Test Group/.test(texts()) && texts().includes(G) && /Members: 8/.test(texts()) && /Admins: 3/.test(texts()), texts()), (await say('.groupinfo', { dm: true, sender: ADMIN }), must(/only be used in groups/.test(texts()), 'dm')), 'real group metadata'))
+T('reactions-map', async () => {
+    const want: Record<string, string> = { menu: '📜', help: '💡', kick: '👢', kickall: '💥', add: '➕', promote: '⬆️', demote: '⬇️', tagall: '📢', hidetag: '🤫', dp: '🖼️', pic: '📸', jid: '🆔', groupinfo: '👥', song: '🎵', play: '🎶', video: '🎬', playvideo: '🎥', sticker: '🌟', as: '🎭', ping: '⚡', alive: '💚', restart: '🔄', broadcast: '📣' }
+    for (const [c, e] of Object.entries(want)) must(COMMAND_EMOJI[c] === e, `${c}: ${COMMAND_EMOJI[c]} != ${e}`)
+    must(emojiFor('sticker', '', undefined) === '🌟', 's alias resolves through its command')
+    const noEmoji: string[] = []
+    commands.forEach((_c, n) => !COMMAND_EMOJI[String(n)] && noEmoji.push(String(n)))
+    must(!noEmoji.length, 'no explicit emoji: ' + noEmoji.join(','))
+    return 'every registered command has an explicit emoji; requested mappings match'
+})
+T('react-flow', async () => {
+    keepReact = true; try {
+    resetGroup(); store.setChat(G, { react: true })
+    const rs = () => sent.filter((x) => x.c.react)
+    await say('.ping', as(M(1))); must(rs().length === 1 && rs()[0].c.react.text === '⚡' && rs()[0].c.react.key.id.startsWith('T'), 'ping react on the command message')
+    await say('.kick @x', as(M(1))); must(rs().length === 1 && rs()[0].c.react.text === '🚫', 'denial: ' + JSON.stringify(rs().map((x) => x.c.react)))
+    await say('.react off', as(ADMIN)); must(rs().length === 1 && rs()[0].c.react.text === '🔕' && !store.isActive(G, 'react'), 'react off')
+    await say('.ping', as(M(1))); must(!rs().length, 'reacted while off')
+    await say('.react on', as(ADMIN)); must(rs().length === 1 && rs()[0].c.react.text === '❤️' && store.isActive(G, 'react'), 'react on')
+    await say('.welcome on', as(ADMIN)); must(rs().length === 1 && rs()[0].c.react.text === '✅', 'welcome on')
+    await say('.welcome off', as(ADMIN)); must(rs()[0].c.react.text === '❌', 'welcome off')
+    await say('.antilink on', as(ADMIN)); must(rs()[0].c.react.text === '🛡️', 'antilink on')
+    await say('.antilink off', as(ADMIN)); must(rs()[0].c.react.text === '🔓', 'antilink off')
+    await say('hello there', as(M(1))); must(!rs().length, 'reacts to plain text')
+    await say('.ping', { dm: true, sender: ADMIN, from: ADMIN }); must(rs().length === 1, 'DM react')
+    await say('.heart', { ...as(M(1)), quoted: { conversation: 'x' }, quotedParticipant: M(2) }); must(rs().length === 1, 'heart reacted twice')
+    } finally { keepReact = false }
+    return 'one reaction per command message; 🚫 on denial; off respected and persisted; no reaction to plain text; DM works; default on'
+})
 T('info', async () => (await say('.info', as(ADMIN)), must(/SHAHZAD MD/.test(texts()) && /Commands: \d+/.test(texts()), 'bad'), 'ok'))
 T('calc', async () => {
     await say('.calc 2*(3+4)^2', as(ADMIN)); must(/= \*98\*/.test(texts()), '98 expected: ' + texts())
@@ -195,7 +305,6 @@ T('link', async () => (await say('.link', as(ADMIN)), must(/chat\.whatsapp\.com\
 T('revoke', async () => (await say('.revoke', as(ADMIN)), must(/NEWCODE/.test(texts()), 'revoke'), 'ok'))
 T('admins', async () => (await say('.admins', as(M(1))), must(sent[0].c.mentions.length === 3, 'admins'), 'lists 3 admins'))
 T('members', async () => (resetGroup(), await say('.members', as(M(1))), must(/Members: 8/.test(texts()) && /Admins: 3/.test(texts()), texts()), 'counts correct'))
-T('getjid', async () => (await say('.getjid', as(M(1))), must(texts().includes(G), 'group jid'), await say('.getjid', { ...as(M(1)), mentions: [M(2)] }), must(texts().includes(M(2)), 'user jid'), 'ok'))
 T('antilink', async () => {
     resetGroup(); await say('.antilink on', as(ADMIN)); must(store.isActive(G, 'antilink'), 'not on')
     await say('check https://chat.whatsapp.com/ZZZZZZZZZZZZZZZZZZZZZZ', as(M(1))); must(sent.some((s) => s.c.delete) && calls.join().includes('remove:' + M(1)), 'violator not handled: ' + JSON.stringify(calls))
@@ -258,18 +367,22 @@ T('lyrics', async () => { await say('.lyrics Coldplay - Yellow', as(M(1))); must
 
 // ---- reaction
 T('react autoreact', async () => {
+    keepReact = true; try {
     resetGroup(); await say('.react on', as(M(1))); must(/Only group admins/.test(texts()), 'member toggled')
-    await say('.react on', as(ADMIN)); must(store.isActive(G, 'react'), 'react on'); await say('.ping', as(ADMIN)); must(sent.filter((s) => s.c.react).length === 2, 'no ack reactions')
+    await say('.react on', as(ADMIN)); must(store.isActive(G, 'react'), 'react on')
     await say('.react off', as(ADMIN)); await say('.autoreact on', as(ADMIN)); must(store.isActive(G, 'autoreact'), 'auto on')
     await say('hello', as(M(1))); must(sent.filter((s) => s.c.react).length === 1, 'no autoreact'); const first = sent.length
     await say('again', as(M(1))); must(sent.filter((s) => s.c.react).length === 0, 'rate limit missing')
-    await say('.ping', as(M(1))); must(!sent.some((s) => s.c.react), 'reacts to commands')
+    await say('.react on', as(ADMIN)); await say('.ping', as(M(1))); must(sent.filter((s) => s.c.react).length === 1, 'one reaction per command'); await say('.react off', as(ADMIN))
     await say('.autoreact off', as(ADMIN)); await say('hello', as(M(1))); must(!sent.length, 'off ignored')
     store.setChat('other@g.us', { autoreact: true }); store.setAllFeatures(false); await say('x', as(M(1), 'other@g.us')); must(!sent.length, 'offall ignored'); store.setAllFeatures(true)
+    } finally { keepReact = false }
     return 'per-chat persisted flags; throttled; never reacts to commands or itself'
 })
 T('like heart fire sad angry', async () => {
+    keepReact = true; try {
     for (const [c, e] of [['like', '👍'], ['heart', '❤️'], ['fire', '🔥'], ['sad', '😢'], ['angry', '😡']]) { await say('.' + c, { ...as(M(1)), quoted: { conversation: 'x' }, quotedParticipant: M(2) }); must(sent[0].c.react.text === e && sent[0].c.react.key.participant === M(2) && sent[0].c.react.key.id === 'Q1', c) }
+    } finally { keepReact = false }
     return 'reacts on the replied message key'
 })
 
@@ -318,6 +431,11 @@ T('stats', async () => (await ownerCmd('.stats'), must(/Registered commands: \d+
     // ---- AUDIT_REPORT.md
     const FIXED = new Set('kick promote demote tagall hidetag mute link revoke getjid join leave antilink welcome sticker take ping menu owner runtime restart tiktok ytmp3'.split(' '))
     const UNV: Record<string, string> = {
+        dp: 'tested with a mocked profilePictureUrl; real pictures need a live account',
+        pic: 'tested with a mocked profilePictureUrl; real pictures need a live account',
+        getpp: 'tested with a mocked profilePictureUrl; real pictures need a live account',
+        grouppic: 'tested with a mocked profilePictureUrl; real group pictures need a live account',
+        setpp: 'IQ construction tested; not sent to live WhatsApp',
         vv: 'needs a real view-once message received by a live WhatsApp account; handler logic only reviewed',
         tgs: 'needs TELEGRAM_BOT_TOKEN and Telegram network access',
         instagram: 'needs a Cobalt-compatible provider (COBALT_API_URL); URL validation only',
@@ -325,7 +443,7 @@ T('stats', async () => (await ownerCmd('.stats'), must(/Registered commands: \d+
         ytvideo: 'needs COBALT_API_URL; validation and honest failure tested, real download not',
         playvideo: 'needs COBALT_API_URL; search path only',
     }
-    const REQUESTED = 'kick kickall add promote demote tagall hidetag tag mute unmute warn warnings resetwarn group link revoke admins members getjid antilink welcome sticker s as tgs toimg take emojimix stickerinfo tiktok tt video playvideo ytvideo instagram facebook vv song play audio playaudio mp3 ytmp3 lyrics bass reverse speed react autoreact like heart fire sad angry menu m help ping alive runtime owner info weather calc translate shorturl qr ss restart shutdown broadcast join leave block unblock setprefix setname setbio onall offall stats'.split(' ')
+    const REQUESTED = 'kick kickall add promote demote tagall hidetag tag mute unmute warn warnings resetwarn group link revoke admins members getjid antilink welcome sticker s as tgs toimg take emojimix stickerinfo tiktok tt video playvideo ytvideo instagram facebook vv song play audio playaudio mp3 ytmp3 lyrics bass reverse speed react autoreact like heart fire sad angry menu m help ping alive runtime owner info weather calc translate shorturl qr ss restart shutdown broadcast join leave block unblock setprefix setname setbio onall offall stats jid myjid ownerjid groupjid dp pic getpp grouppic piclink setpp channel channelinfo groupinfo'.split(' ')
     const known = (n: string) => commands.has(n) || !!commands.find((c) => c.aliases?.includes(n))
     const rows: string[] = []
     const count: Record<string, number> = { PASS: 0, FIXED: 0, UNVERIFIED: 0, MISSING: 0 }

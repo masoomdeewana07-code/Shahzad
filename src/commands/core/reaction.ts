@@ -10,7 +10,7 @@ const toggleCmd = (feature: 'react' | 'autoreact', desc: string): ICommand => ({
     use: `${feature} on | ${feature} off`,
     callback: async ({ msg, args, User }) => {
         const a = (args[0] || '').toLowerCase()
-        const cur = peekChat(msg.from)[feature]
+        const cur = feature === 'react' ? peekChat(msg.from).react !== false : peekChat(msg.from)[feature]
         if (!['on', 'off'].includes(a)) return msg.reply(`${feature} is *${cur ? 'on' : 'off'}* in this chat. Use: ${feature} on | ${feature} off`)
         if (!canToggle(msg, User)) return msg.reply('Only group admins can change this.')
         setChat(msg.from, { [feature]: a === 'on' })
@@ -33,7 +33,7 @@ const emojiCmd = (emoji: string, aliases: string[] = []): ICommand => ({
 })
 
 export const multi: Record<string, ICommand> = {
-    react: toggleCmd('react', 'Bot reacts ⏳/✅ to your commands in this chat'),
+    react: toggleCmd('react', 'Bot reacts to your command messages with a per-command emoji (default on)'),
     autoreact: toggleCmd('autoreact', 'Bot randomly reacts to normal messages in this chat (throttled)'),
     like: emojiCmd('👍', ['thumbsup']),
     heart: emojiCmd('❤️', ['love']),

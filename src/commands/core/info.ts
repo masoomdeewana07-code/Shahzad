@@ -4,6 +4,8 @@ import os from 'os'
 import qrcode from 'qrcode'
 import mongoose from 'mongoose'
 import { calc } from '../../lib/calc'
+import { BRAND } from '../../lib/brand'
+import { verifiedOwners, ownerLine } from '../../lib/identity'
 import { fmtDuration, ownerName, ownerNumbers } from '../../lib/perm'
 import { getBotName, getPrefix, featureStates, chatCount } from '../../lib/store'
 import { getBuf, getJSON, hostOf, isHttpUrl, isPublicHost } from '../../lib/net'
@@ -46,12 +48,13 @@ export const multi: Record<string, ICommand> = {
     owner: {
         aliases: ['creator'],
         category: 'Info',
-        description: 'Show the bot owner contact',
+        description: 'Verified owner contact and JID',
         callback: async ({ client, msg, message }) => {
-            const nums = ownerNumbers()
-            if (!nums.length) return msg.reply('The owner number is not configured (OWNER_NUMBER).')
-            const contacts = nums.map((n) => ({ vcard: `BEGIN:VCARD\nVERSION:3.0\nFN:${ownerName()}\nORG:${getBotName()};\nTEL;type=CELL;type=VOICE;waid=${n}:+${n}\nEND:VCARD` }))
-            await client.sendMessage(msg.from, { contacts: { displayName: ownerName(), contacts: contacts.map((c) => ({ displayName: ownerName(), vcard: c.vcard })) } }, { quoted: message })
+            const owners = await verifiedOwners(client)
+            if (!owners.length) return msg.reply('The owner number is not configured (OWNER_NUMBER).')
+            const contacts = owners.map((o) => ({ displayName: ownerName(), vcard: `BEGIN:VCARD\nVERSION:3.0\nFN:${ownerName()}\nORG:${getBotName()};\nTEL;type=CELL;type=VOICE;waid=${o.number}:+${o.number}\nEND:VCARD` }))
+            await client.sendMessage(msg.from, { contacts: { displayName: ownerName(), contacts } }, { quoted: message })
+            await msg.reply(`*Owner:* ${ownerName()}\nJID: ${ownerLine(owners[0])}\nBot version: ${BRAND.version}`)
         },
     },
     info: {
@@ -61,7 +64,7 @@ export const multi: Record<string, ICommand> = {
         callback: async ({ client, msg }) => {
             const mem = process.memoryUsage().rss / 1048576
             await msg.reply(
-                `*${getBotName()}*\nOwner: ${ownerName()}${ownerNumbers()[0] ? ` (+${ownerNumbers()[0]})` : ''}\nStatus: ${statusLine(client)}\nPrefix: ${getPrefix()}\nCommands: ${commands.size}\nUptime: ${fmtDuration(uptimeSec())}\nMemory: ${mem.toFixed(0)} MB\nNode: ${process.version}\nPlatform: ${os.platform()} ${os.arch()}\nDatabase: ${mongoose.connection.readyState === 1 ? 'MongoDB connected' : 'not connected (settings use local storage)'}`
+                `*${getBotName()}*\nOwner: ${ownerName()}\nVersion: ${BRAND.version}\nStatus: ${statusLine(client)}\nPrefix: ${getPrefix()}\nCommands: ${commands.size}\nUptime: ${fmtDuration(uptimeSec())}\nMemory: ${mem.toFixed(0)} MB\nNode: ${process.version}\nPlatform: ${os.platform()} ${os.arch()}\nDatabase: ${mongoose.connection.readyState === 1 ? 'MongoDB connected' : 'not connected (settings use local storage)'}`
             )
         },
     },

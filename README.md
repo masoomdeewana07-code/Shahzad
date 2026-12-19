@@ -78,3 +78,10 @@ $$ Allen BotWhatsappMD $$
 | `MONGODB_URL` | Optional. Bot settings live in `botdata/` (use a Railway volume to persist). |
 
 Run `npm run audit` to test every command; it rewrites `AUDIT_REPORT.md`.
+
+
+## SHAHZAD MD 007 V2.0 configuration
+
+Official values live in `src/lib/brand.ts` (bot name, owner name, version, prefix, menu DP, channel name/JID/link). `MENU_DP_URL` can override the picture URL. The menu image is fetched from the official GitHub URL, cached in `botdata/`, and falls back to the bundled `public/menu-dp.png`.
+
+Environment: `OWNER_NUMBER` (required for owner commands), `PORT` (set by Railway), `MONGODB_URL` (optional), `DATA_DIR`/`RAILWAY_VOLUME_MOUNT_PATH` (persistent settings and sessions; attach a volume so the WhatsApp login survives deploys), `AUTH_DIR` (optional session dir), `COBALT_API_URL`/`COBALT_API_KEY` (optional YouTube/Instagram/Facebook provider), `TELEGRAM_BOT_TOKEN` (optional, `.tgs`).
