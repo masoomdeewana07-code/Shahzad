@@ -1,19 +1,26 @@
-FROM node:lts-buster
+
+FROM node:22-bookworm
 
 USER root
 
-RUN apt-get update && apt-get upgrade -y
-# RUN apt-get -y install ffmpeg imagemagick webp
-RUN rm -rf /var/lib/apt/lists/*
-
-COPY . /allen
-# COPY .env.example /allen/.env
-COPY config.json.example /allen/config.json
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    imagemagick \
+    webp \
+    python3 \
+    make \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /allen
 
+COPY package*.json ./
+
 RUN npm install
-RUN npm install ts-node --location=global
+
+COPY . .
+
+COPY config.json.example /allen/config.json
 
 EXPOSE 5000
 
