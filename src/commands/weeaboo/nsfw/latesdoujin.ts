@@ -17,6 +17,6 @@ export default {
             desu.rows.push({ title: desuJson.result[i].title + ` - ` + desuJson.result[i].episode, rowId: prefix + `doujindesu ${desuJson.result[i].link}` })
         }
 
-        return client.sendMessage(from, { title: 'Latest release doujin', mentions: [sender], text: 'Doujin lates', sections: [desu], footer, buttonText: 'Click here to see the list' })
+        return (client as any).sendMessage(from, { title: 'Latest release doujin', mentions: [sender], text: 'Doujin lates', sections: [desu], footer, buttonText: 'Click here to see the list' })
     },
 } as ICommand

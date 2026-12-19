@@ -9,7 +9,7 @@ import makeWASocket, {
     WASocket,
     downloadContentFromMessage,
     proto
-} from '@adiwajshing/baileys'
+} from 'baileys-pair'
 
 import { CommandHandler } from '@handlers/command.handler'
 import qrcode from 'qrcode'

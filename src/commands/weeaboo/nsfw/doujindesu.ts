@@ -12,6 +12,6 @@ export default {
 
         if (args.length < 1) return msg.error(shortMessage.require.link)
         let { result } = await getJson(`https://api.lolhuman.xyz/api/doujindesu?apikey=${lolhuman}&url=${args.join(' ')}`)
-        return client.sendMessage(from, { mentions: [sender], text: `*${result.title}*`, templateButtons: [{ index: 1, urlButton: { url: result.link_dl, displayText: 'Link donwload' } }] })
+        return (client as any).sendMessage(from, { mentions: [sender], text: `*${result.title}*`, templateButtons: [{ index: 1, urlButton: { url: result.link_dl, displayText: 'Link donwload' } }] })
     },
 } as ICommand

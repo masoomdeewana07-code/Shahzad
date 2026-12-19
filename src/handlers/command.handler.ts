@@ -1,4 +1,4 @@
-import { MessageUpsertType, WAMessage, WASocket } from '@adiwajshing/baileys'
+import { MessageUpsertType, WAMessage, WASocket } from 'baileys-pair'
 import { commands, cooldown, groupRent, startMessage } from '@constants'
 import { MessageError, serialize } from '@utils/serialize.utils'
 import * as dotenv from 'dotenv'
@@ -7,7 +7,10 @@ import chalk from 'chalk'
 import { watch } from 'fs'
 import path from 'path'
 import fs from 'fs'
-import { IMessage, MessageSerialize, IGroupModel } from '@constants'
+import { IMessage, MessageSerialize, IGroupModel, IUserModel, ICommand } from '@constants'
+import mongoose from 'mongoose'
+import { getPrefix, getBotName, isActive, peekChat, bumpUsage } from '../lib/store'
+import { isOwner, isAdminOf } from '../lib/perm'
 import { addRentGroup, findGroup } from '@utils/group.utils'
 import toMS from 'ms'
 import { expUpdate, findUser, setAfk } from '@utils/user.utils'
@@ -22,8 +25,22 @@ const gRent: groupRent = require('../data/g.json')
 const rendemCode = require('../data/rendem.json')
 const textMessage = JSON.parse(fs.readFileSync('./message.json', 'utf-8'))
 
+const mongoReady = () => mongoose.connection.readyState === 1
+const defaultGroup = (id: string): IGroupModel => ({ id, safe: false, safelinkgroup: false, safelink: false, ban: false, mute: false, actived: true, expired: null, trial: false, new: true, leave: false } as any)
+const defaultUser = (sender: string): IUserModel => ({ sender, banned: false, premium: false, admin: false, owner: false, limit: 0, limitRequest: 1e9, level: 1, exp: 0 } as any)
+const lastAutoReact = new Map<string, number>()
+const AUTOREACTIONS = ['👍', '❤️', '🔥', '😂', '😮', '🙏', '👏', '🎉']
+
 export class CommandHandler {
     async messageHandler(m: { messages: WAMessage[]; type: MessageUpsertType }, client: WASocket) {
+        try {
+            await this.handle(m, client)
+        } catch (e: any) {
+            console.log(chalk.whiteBright('├'), chalk.keyword('red')('[ ERROR ]'), 'message handler:', e?.message || e)
+        }
+    }
+
+    private async handle(m: { messages: WAMessage[]; type: MessageUpsertType }, client: WASocket) {
         const message = m.messages[0]
         if (m.type !== 'notify') return
         if (message.key && message.key.remoteJid === 'status@broadcast') return
@@ -31,89 +48,83 @@ export class CommandHandler {
 
         const msg = await serialize(message, client)
 
-        const prefix = process.env.PREFIX
-        const { from, sender, isGroup, body, type } = msg
+        const prefix = getPrefix()
+        const { from, sender, isGroup, body } = msg
 
-        // Auto ind or eng
         let shortMessage: IMessage = sender.startsWith('62') ? textMessage.ind : textMessage.eng
 
-        const Group: IGroupModel = msg.isGroup ? await findGroup(msg.from) : null
-        let isBotAdmin = msg.typeCheck.isSticker ? null : msg.isGroup ? msg.groupMetadata.participants.filter((ids) => ids.id === msg.myId)[0]?.admin : null
-        let isSenderAdmin = msg.typeCheck.isSticker ? null : msg.isGroup ? msg.groupMetadata.participants.filter((ids) => ids.id === msg.sender)[0]?.admin : null
+        const db = mongoReady()
+        const Group: IGroupModel = msg.isGroup ? (db ? await findGroup(msg.from) : defaultGroup(msg.from)) : null
+        if (Group && !db) Group.mute = false
+        const isBotAdmin = msg.typeCheck.isSticker || !msg.isGroup ? null : isAdminOf(msg.groupMetadata, msg.myId) ? 'admin' : null
+        const isSenderAdmin = msg.typeCheck.isSticker || !msg.isGroup ? null : isAdminOf(msg.groupMetadata, msg.sender) ? 'admin' : null
+        const senderIsOwner = isOwner(sender, msg.myId)
         if (isGroup && Group?.ban) return
-        if (Group && isGroup) await checkRendem(client, msg)
+        if (Group && isGroup && db && process.env.RENT_MODE === 'true') await checkRendem(client, msg)
 
-        await antilinkgroup(client, msg, Group, isBotAdmin, isSenderAdmin)
-        await antinsfw(msg, Group)
-        await afkHandler(msg)
+        if (!msg.isSelf) {
+            if (await antilinkgroup(client, msg, message, isBotAdmin, isSenderAdmin, senderIsOwner)) return
+            if (db && Group) await antinsfw(msg, Group)
+            if (db) await afkHandler(msg)
+        }
 
-        if (isGroup && Group && !Group?.new && !Group?.trial) {
+        // legacy rental/trial flow only runs when explicitly enabled
+        if (process.env.RENT_MODE === 'true' && db && isGroup && Group && !Group?.new && !Group?.trial) {
             let s = []
             await groupMongo.findOneAndUpdate({ id: from }, { $set: { new: true } })
             for (let i of msg.groupMetadata.participants) s.push(i.id)
-            await client.sendMessage(from, { text: t.join('\n\n'), mentions: s, footer, templateButtons: [{ index: 1, urlButton: { displayText: 'Join the Allen bot group', url: link_group } }] })
-            await addRentGroup(from, '7d').then(() => console.log(chalk.whiteBright('├'), chalk.keyword('aqua')('[  STATS  ]'), `New group : ${msg.groupMetadata.subject}`))
-        } else if (isGroup && Group && Group.new && Group.trial && Group.expired === null) {
-            sleep(60 * 1000).then(async () => {
-                let some = gRent.some((e) => e.id == from)
-                if (some) return
-                await leaveGroupCron(Group.id, Group.expired, client).catch((e) => console.log(e))
-            })
+            await client.sendMessage(from, { text: t.join('\n\n'), mentions: s })
+            await addRentGroup(from, '7d')
         }
 
         if (msg.type === 'protocolMessage' || msg.type === 'senderKeyDistributionMessage' || !msg.type) return
         const args = body ? body.trim().split(/ +/).slice(1) : []
         const command = body ? (body.startsWith(prefix) ? body.slice(prefix.length).trim().split(/ +/).shift().toLowerCase() : null) : null
-        const getCommand = commands.get(command) || commands.find((v) => v.aliases && v.aliases.includes(command))
+        const getCommand = command ? commands.get(command) || commands.find((v) => v.aliases && v.aliases.includes(command)) : undefined
 
-        if (/allen/.test(msg.body) && !msg.isSelf) await msg.react('💖')
-        if (body === 'prefix') return msg.reply('Prefix: ' + prefix)
+        if (body === 'prefix' && !msg.isSelf) return msg.reply('Prefix: ' + prefix)
 
-        // Set up start message & cooldown
+        // Auto reaction: never on commands, never on our own messages, throttled per chat, so it cannot loop
+        if (!getCommand && !msg.isSelf && body !== undefined && !body.startsWith(prefix) && isActive(from, 'autoreact')) {
+            const last = lastAutoReact.get(from) || 0
+            if (Date.now() - last > 5000) {
+                lastAutoReact.set(from, Date.now())
+                client.sendMessage(from, { react: { text: AUTOREACTIONS[Math.floor(Math.random() * AUTOREACTIONS.length)], key: message.key } }).catch(() => {})
+            }
+        }
+
         const now: number = Date.now()
         const cdStartMessage = 43200 * 1000
         const getTime = startMessage.get(msg.from)
         const timestamps = cooldown.get(msg.from)
-        const cdAmount: number = (getCommand?.cooldown || 5) * 1000
+        const cdAmount: number = (getCommand?.cooldown || 3) * 1000
 
         if (getCommand) {
-            const User = await findUser(msg.sender)
-            if (msg.isGroup && Group?.mute && !isSenderAdmin) return
+            if (msg.isSelf && !senderIsOwner) return
+            let User: IUserModel = db ? await findUser(msg.sender) : defaultUser(msg.sender)
+            User.owner = senderIsOwner || !!User.owner
+            if (msg.isGroup && peekChat(from).mute && !isSenderAdmin && !senderIsOwner) return
             if (User?.banned) return msg.reply(shortMessage.isBan)
-            if (getCommand?.premiumOnly && !User.premium) return msg.reply(shortMessage.isPrem)
-            // if (getCommand?.groupOnly && !msg.isGroup) return msg.reply(shortMessage.group.onlyGroup);
-            if ((getCommand?.adminGroup || getCommand?.groupOnly || getCommand?.isBotAdmin) && !msg.isGroup) return msg.reply(shortMessage.group.onlyGroup)
+            if (getCommand?.premiumOnly && !User.premium && !User.owner) return msg.reply(shortMessage.isPrem)
+            if ((getCommand?.adminGroup || getCommand?.groupOnly || getCommand?.isBotAdmin) && !msg.isGroup) return msg.reply('This command can only be used in groups.')
             if (getCommand?.privateOnly && msg.isGroup) return msg.reply(shortMessage.privateOnly)
-            if (getCommand?.isAdminBot && !User.admin) return msg.reply(shortMessage.adminOnly)
-            if (getCommand?.ownerOnly && !User.owner) return msg.reply(shortMessage.devOnly)
+            if (getCommand?.isAdminBot && !User.admin && !User.owner) return msg.reply(shortMessage.adminOnly)
+            if (getCommand?.ownerOnly && !User.owner) return msg.reply('This command is only for the bot owner.')
             if (getCommand?.maintenance && !User.owner && !User.admin) return msg.reply(shortMessage.maintenance)
-            if (getCommand?.adminGroup && !isSenderAdmin && !User.owner && !User.admin) return msg.reply(shortMessage.group.noPerms)
-            if (getCommand?.isBotAdmin && !isBotAdmin) return msg.reply(shortMessage.group.botNoAdmin)
+            if (getCommand?.adminGroup && !isSenderAdmin && !User.owner && !User.admin) return msg.reply('Only group admins can use this command.')
+            if (getCommand?.isBotAdmin && !isBotAdmin) return msg.reply('Make me a group admin first, then try again.')
             if (getCommand?.nsfw) {
                 if (isGroup && Group.safe) return msg.reply(shortMessage.group.antinsfw)
-                if (!User.age) {
-                    return msg.reply(shortMessage.register.setAge)
-                } else if (User.age < 16) {
-                    return msg.reply(shortMessage.nsfw)
-                }
+                if (!User.age) return msg.reply(shortMessage.register.setAge)
+                if (User.age < 16) return msg.reply(shortMessage.nsfw)
             }
-            if (getCommand?.consume && User.limit > User.limitRequest && !User.owner) return msg.reply(shortMessage.needlimit)
+            if (db && getCommand?.consume && User.limit > User.limitRequest && !User.owner) return msg.reply(shortMessage.needlimit)
 
             const command_log = [chalk.whiteBright('├'), chalk.keyword('aqua')(`[ ${msg.isGroup ? ' GROUP ' : 'PRIVATE'} ]`), msg.body.substr(0, 50).replace(/\n/g, ''), chalk.greenBright('from'), chalk.yellow(msg.senderNumber)]
-            if (msg.isGroup) {
-                command_log.push(chalk.greenBright('in'))
-                command_log.push(chalk.yellow(msg.groupMetadata.subject))
-            }
-            if (timestamps) {
+            if (timestamps && !User.owner) {
                 const expiration = timestamps + cdAmount
                 if (now < expiration) {
-                    const command_log_spam = [chalk.whiteBright('├'), chalk.keyword('red')(`[ SPAM ]`), chalk.greenBright('from'), chalk.yellow(msg.senderNumber)]
-                    if (msg.isGroup) {
-                        command_log.push(chalk.greenBright('in'))
-                        command_log.push(chalk.yellow(msg.groupMetadata.subject))
-                    }
-                    let timeLeft = (expiration - now) / 1000
-                    console.log(...command_log_spam)
+                    const timeLeft = (expiration - now) / 1000
                     return await client.sendMessage(msg.from, { text: `Cooldown applies, please wait another _${timeLeft.toFixed(1)} second(s)_` })
                 }
             }
@@ -121,23 +132,29 @@ export class CommandHandler {
                 cooldown.set(msg.from, now)
                 setTimeout(() => cooldown.delete(msg.from), cdAmount)
             }
-            if (!msg.isGroup) startMessage.set(msg.from, now), setTimeout(() => startMessage.delete(msg.from), cdStartMessage)
-
             console.log(...command_log)
+            bumpUsage(getCommand['__name'] || command)
+            if (isActive(from, 'react')) client.sendMessage(from, { react: { text: '⏳', key: message.key } }).catch(() => {})
 
-            await getCommand
-                .callback({ client, message, msg, command, prefix, args, shortMessage, User, Group })
-                .then(async () => await expUpdate({ msg, toAdd: { exp: +5, limit: +(getCommand.consume || 0), totalRequest: +1, dayRequest: +1 } }).catch((e) => console.log(e)))
-                .catch((error) => {
-                    if (error instanceof MessageError) console.log(chalk.whiteBright('├'), chalk.keyword('red')(`[ ERROR ]`), chalk.greenBright('from'), chalk.yellow(msg.senderNumber))
-                    else if (error instanceof Error) msg.reply(`There is an error!`, true), console.log(error)
-                })
+            let ok = true
+            try {
+                await getCommand.callback({ client, message, msg, command, prefix, args, shortMessage, User, Group })
+                if (db) await expUpdate({ msg, toAdd: { exp: +5, limit: +(getCommand.consume || 0), totalRequest: +1, dayRequest: +1 } }).catch(() => {})
+            } catch (error: any) {
+                ok = false
+                if (error instanceof MessageError) console.log(chalk.whiteBright('├'), chalk.keyword('red')(`[ ERROR ]`), error.message)
+                else {
+                    console.log(error)
+                    await msg.reply(`Something went wrong running ${prefix}${command}: ${error?.message || 'unknown error'}`, true).catch(() => {})
+                }
+            }
+            if (isActive(from, 'react')) client.sendMessage(from, { react: { text: ok ? '✅' : '❌', key: message.key } }).catch(() => {})
         } else {
-            if (msg.isGroup) return
+            if (msg.isGroup || msg.isSelf || command) return
             if (getTime && Date.now() < getTime + cdStartMessage) return
             startMessage.set(msg.from, now)
             setTimeout(() => startMessage.delete(msg.from), cdStartMessage)
-            await client.sendMessage(from, { text: shortMessage.startMessage })
+            await client.sendMessage(from, { text: `Hi, I'm *${getBotName()}*. Send *${prefix}menu* to see what I can do.` })
         }
     }
 
@@ -146,36 +163,41 @@ export class CommandHandler {
         pathFiles.push(...new GlobSync(path.join(directory, '*', '*.ts')).found)
         pathFiles.push(...new GlobSync(path.join(directory, '*', '*', '*.ts')).found)
         pathFiles = pathFiles.filter((v) => v.endsWith('.ts'))
-        const files = [] as { basename: string; file: string }[]
-        for (let file of pathFiles) {
-            const basename = path.basename(file, '.ts').toLowerCase()
-            files.push({
-                basename,
-                file,
-            })
-        }
-        return files
+        return pathFiles.map((file) => ({ basename: path.basename(file, '.ts').toLowerCase(), file }))
     }
 
+    /** register every command; a file may export `multi` (name -> command) or a default command named after the file */
     registerCommand() {
-        for (let { basename, file } of this.getAllFiles(path.join(__dirname, '../', 'commands'))) {
-            if (commands.get(basename)) {
-                // console.log(chalk.whiteBright('├'), chalk.keyword('red')('[  ERROR  ]'), `File with filename ${basename} already register, try to change filename.`)
-            } else if (typeof require(file).default !== 'object') {
-                console.log(chalk.whiteBright('├'), chalk.keyword('red')('[  ERROR  ]'), `Type of file ${basename} is ${typeof require(file).default}, required object.`)
-            } else {
-                commands.set(basename, require(file).default)
-                watch(file, (_event, filename) => {
-                    const dir = path.resolve(file)
-                    const base = path.basename(filename, '.ts').toLowerCase()
-                    if (dir in require.cache && _event == 'change') {
-                        delete require.cache[dir]
-                        commands.set(base, require(file).default)
-                        console.log(chalk.whiteBright('├'), chalk.keyword('aqua')('[  STATS  ]'), `reloaded ${filename}`)
-                    }
-                })
-            }
+        if (commands.size > 0) return // already registered by another socket
+        const taken = new Set<string>()
+        const claim = (name: string, who: string) => {
+            if (taken.has(name)) return console.log(chalk.whiteBright('├'), chalk.keyword('yellow')('[ CONFLICT ]'), `"${name}" (${who}) already registered, skipped`), false
+            taken.add(name)
+            return true
         }
+        const add = (name: string, cmd: ICommand, file: string) => {
+            if (!cmd || typeof cmd !== 'object' || typeof cmd.callback !== 'function') return console.log(chalk.whiteBright('├'), chalk.keyword('red')('[  ERROR  ]'), `${name} in ${path.basename(file)} has no callback`)
+            if (!claim(name, file)) return
+            cmd.aliases = (cmd.aliases || []).filter((a) => claim(a, `${name} alias`))
+            cmd['__name'] = name
+            cmd['__file'] = file
+            commands.set(name, cmd)
+        }
+        const files = this.getAllFiles(path.join(__dirname, '../', 'commands'))
+        // new core commands win over legacy ones on any name clash
+        files.sort((x, y) => Number(y.file.includes('/core/')) - Number(x.file.includes('/core/')))
+        for (let { basename, file } of files) {
+            let mod: any
+            try {
+                mod = require(file)
+            } catch (e: any) {
+                console.log(chalk.whiteBright('├'), chalk.keyword('red')('[  ERROR  ]'), `cannot load ${basename}: ${e?.message}`)
+                continue
+            }
+            if (mod.multi) for (const [name, cmd] of Object.entries<ICommand>(mod.multi)) add(name.toLowerCase(), cmd, file)
+            else if (mod.default) add(basename, mod.default, file)
+        }
+        console.log(chalk.whiteBright('├'), chalk.keyword('aqua')('[  STATS  ]'), `registered ${commands.size} commands`)
     }
 }
 
@@ -225,18 +247,17 @@ async function antinsfw(msg: MessageSerialize, group: IGroupModel) {
     }
 }
 
-const antilinkgroup = async (client: WASocket, msg: MessageSerialize, group: IGroupModel, isBotAdmin: string, isSenderAdmin: string) => {
-    if (msg.isGroup && group.safelinkgroup && !msg.isSelf && !isSenderAdmin && isBotAdmin) {
-        let { url } = waparse(msg.body)
-        if (url) {
-            let code = await client.groupInviteCode(msg.from)
-            if (!new RegExp(code).test(url)) {
-                console.log(chalk.whiteBright('├'), chalk.keyword('aqua')('[ LINK DETECT ]'), `Someone sent the link in the ${msg.groupMetadata.subject} group and it will be kicked`)
-                await msg.reply(`You will be removed from the group for sending another group link`)
-                return client.groupParticipantsUpdate(msg.from, [msg.sender], 'remove')
-            }
-        }
-    }
+/** returns true when the message was handled as a link violation */
+const antilinkgroup = async (client: WASocket, msg: MessageSerialize, raw: WAMessage, isBotAdmin: string, isSenderAdmin: string, senderIsOwner: boolean): Promise<boolean> => {
+    if (!msg.isGroup || !isActive(msg.from, 'antilink') || isSenderAdmin || senderIsOwner || !isBotAdmin) return false
+    const { url } = waparse(msg.body || '')
+    if (!url || !/chat\.whatsapp\.com\/[A-Za-z0-9]+/i.test(msg.body)) return false
+    const code = await client.groupInviteCode(msg.from).catch(() => '')
+    if (code && msg.body.includes(code)) return false // own group's link is fine
+    await client.sendMessage(msg.from, { delete: raw.key }).catch(() => {})
+    await client.sendMessage(msg.from, { text: `@${msg.senderNumber} group links are not allowed here. Removing.`, mentions: [msg.sender] })
+    await client.groupParticipantsUpdate(msg.from, [msg.sender], 'remove').catch(() => {})
+    return true
 }
 
 const afkHandler = async (msg: MessageSerialize) => {

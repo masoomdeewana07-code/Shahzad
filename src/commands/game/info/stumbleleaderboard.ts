@@ -20,7 +20,7 @@ export default {
         for (let i = 0; i < scores.length; i++) {
             str += `${[i + 1]}. *${__crown.scores[i].User.Username}* | Tropy ${__crown.scores[i].User.Crowns} | Country ${__crown.scores[i].User.Country}\n`
         }
-        await client.sendMessage(from, {
+        await (client as any).sendMessage(from, {
             text: str,
             title: sec ? 'IND' : 'Global',
             footer,

@@ -1,4 +1,4 @@
-import { PresenceData } from '@adiwajshing/baileys'
+import { PresenceData } from 'baileys-pair'
 
 export interface IMessage {
     sticker: string

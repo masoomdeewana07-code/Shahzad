@@ -1,4 +1,4 @@
-import { WAMessage, WASocket } from '@adiwajshing/baileys'
+import { WAMessage, WASocket } from 'baileys-pair'
 import { MessageSerialize } from '@constants'
 import { MessageCollector } from './events.utils'
 import { downloadMedia } from './helper.utils'
@@ -20,12 +20,12 @@ export const serialize = async (msg: WAMessage, client: WASocket): Promise<Messa
         m.from = msg.key.remoteJid
         m.isGroup = m.from.endsWith('@g.us')
         m.pushName = msg.pushName
-        m.sender = m.isGroup ? msg.key.participant : msg.key.remoteJid
+        m.sender = m.isGroup ? ((msg.key as any).participantPn && String(msg.key.participant).endsWith('@lid') ? (msg.key as any).participantPn : msg.key.participant) : msg.key.remoteJid
         m.sender = m.sender.includes(':') ? m.sender.split(':')[0] + '@s.whatsapp.net' : m.sender
         m.senderNumber = m.sender.split('@')[0]
     }
     m.type = Object.keys(msg.message).filter((msgType) => msgType !== 'messageContextInfo')[0]
-    if (['ephemeralMessage', 'viewOnceMessage'].includes(m.type)) {
+    if (['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2'].includes(m.type)) {
         msg.message = msg.message[m.type].message
         m.type = Object.keys(msg.message).filter((msgType) => msgType !== 'messageContextInfo')[0]
     }
@@ -38,7 +38,7 @@ export const serialize = async (msg: WAMessage, client: WASocket): Promise<Messa
         (m.type === 'buttonsResponseMessage' && msg.message?.[m.type]?.selectedButtonId) ||
         (m.type === 'templateButtonReplyMessage' && msg.message?.[m.type]?.selectedId) ||
         ''
-    m.mentions = msg.message[m.type].contextInfo ? msg.message[m.type].contextInfo.mentionedJid : []
+    m.mentions = msg.message[m.type].contextInfo?.mentionedJid || []
     if (msg.message[m.type]?.contextInfo?.quotedMessage) {
         m.quoted = {}
         m.quoted.message = msg.message[m.type].contextInfo.quotedMessage
@@ -47,7 +47,9 @@ export const serialize = async (msg: WAMessage, client: WASocket): Promise<Messa
             fromMe: msg.message[m.type].contextInfo.participant === client.user.id.split(':')[0] + '@s.whatsapp.net',
             remoteJid: m.from,
         }
-        m.quoted.delete = () => client.sendMessage(m.from, { delete: m.quoted.key })
+        const qp = msg.message[m.type].contextInfo.participant as string
+        m.quoted.participant = qp ? (qp.includes(':') ? qp.split(':')[0] + '@' + qp.split('@')[1] : qp) : undefined
+        m.quoted.delete = () => (client as any).sendMessage(m.from, { delete: m.quoted.key })
         m.quoted.download = () => downloadMedia(m.quoted.message)
     } else {
         m.quoted = null
@@ -71,15 +73,15 @@ export const serialize = async (msg: WAMessage, client: WASocket): Promise<Messa
         }
     }
     m.messageTimestamp = msg.messageTimestamp
-    m.groupMetadata = /* Avoid rate overlimit from spam sticker */ !m.typeCheck.isSticker && m.isGroup ? await client.groupMetadata(m.from) : null
-    m.reply = (text, q = null) => !m.isSelf && client.sendMessage(m.from, { text, mentions: [m.sender] }, { quoted: q ? msg : null }) /* does anyone know why the message button can't tag someone? */
-    m.button = (text, templateButtons = []) => !m.isSelf && client.sendMessage(m.from, { text, mentions: [m.sender], templateButtons, footer: footer || null })
+    m.groupMetadata = /* Avoid rate overlimit from spam sticker */ !m.typeCheck.isSticker && m.isGroup ? await client.groupMetadata(m.from).catch(() => null) : null
+    m.reply = (text, q = null) => !m.isSelf && (client as any).sendMessage(m.from, { text, mentions: [m.sender] }, { quoted: q ? msg : null }) /* does anyone know why the message button can't tag someone? */
+    m.button = (text, templateButtons = []) => !m.isSelf && (client as any).sendMessage(m.from, { text, mentions: [m.sender], templateButtons, footer: footer || null })
     m.error = (text, q = null) => {
         m.reply(text, q)
         throw new MessageError(text)
     }
     m.download = () => downloadMedia(msg.message)
-    m.react = (react: string = '👋🏻') => !m.isSelf && client.sendMessage(m.from, { react: { text: react, key: msg.key } })
+    m.react = (react: string = '👋🏻') => !m.isSelf && (client as any).sendMessage(m.from, { react: { text: react, key: msg.key } })
     m.createMessageCollector = (options = { filter: null }) => new MessageCollector(client, options, m)
     return m
 }

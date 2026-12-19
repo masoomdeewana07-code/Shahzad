@@ -69,11 +69,11 @@ ${prefix}${command} potion 10
                   ]
         const item = (args[0] || '').toLowerCase()
         const total = Math.floor(isNumber(args[1]) ? Math.min(Math.max(parseInt(args[1]), 1), Number.MAX_SAFE_INTEGER) : 1) * 1
-        if (!listItems[item]) return client.sendMessage(from, { text, footer, templateButtons: buttons })
+        if (!listItems[item]) return (client as any).sendMessage(from, { text, footer, templateButtons: buttons })
         if (command.toLowerCase() == 'buy') {
             let paymentMethod = Object.keys(listItems[item]).find((v) => v in rpg)
             if (rpg[paymentMethod] < listItems[item][paymentMethod] * total)
-                return client.sendMessage(from, {
+                return (client as any).sendMessage(from, {
                     text: `*–『 INSUFFICIENT CREDIT 』–*\n\nʏᴏᴜ ɴᴇᴇᴅ ᴇxᴛʀᴀ *${listItems[item][paymentMethod] * total - rpg[paymentMethod]}* ${global.rpg.emoticon(paymentMethod)}${paymentMethod} ᴛᴏ ʙᴜʏ *${total}* ${global.rpg.emoticon(item)}${item}.
                 ʏᴏᴜ'ᴠᴇ *${rpg[paymentMethod]}* ${global.rpg.emoticon(paymentMethod)}${paymentMethod} ɪɴ ʙᴀɢ.
                 –––––––––––––––––––––––––
@@ -89,7 +89,7 @@ ${prefix}${command} potion 10
             rpg[item] += total
             await editRpg(sender, { rpg: rpg })
 
-            return client.sendMessage(from, {
+            return (client as any).sendMessage(from, {
                 text: `*––––––『 BOUGHT 』––––––*\n\nʏᴏᴜ *ʙᴏᴜɢʜᴛ ${total} ${global.rpg.emoticon(item)}${item}*.`,
                 templateButtons: [{ index: 1, quickReplyButton: { displayText: 'ɪɴᴠᴇɴᴛᴏʀʏ', id: prefix + `inventory` } }],
             })
@@ -98,7 +98,7 @@ ${prefix}${command} potion 10
             rpg[item] -= total
             rpg.money += listItems[item].money * total
             await editRpg(sender, { rpg: rpg })
-            return client.sendMessage(from, { text: `*–––––––『 SOLD 』–––––––*\n\nʏᴏᴜ *sᴏʟᴅ ${total} ${global.rpg.emoticon(item)}${item}*.` })
+            return (client as any).sendMessage(from, { text: `*–––––––『 SOLD 』–––––––*\n\nʏᴏᴜ *sᴏʟᴅ ${total} ${global.rpg.emoticon(item)}${item}*.` })
         }
     },
 } as ICommand

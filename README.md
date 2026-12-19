@@ -65,3 +65,16 @@ Lightweight WhatsApp Bot & 100+ features
 [![WhatsApp](https://img.shields.io/badge/WhatsApp-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://chat.whatsapp.com/CktCFlTbTiMLq5K4fgIidd)
 
 $$ Allen BotWhatsappMD $$
+
+## SHAHZAD MD configuration
+
+| Variable | Purpose |
+|---|---|
+| `OWNER_NUMBER` | Owner phone number(s), digits only, comma separated. Owner-only commands check this. |
+| `OWNER_NAME` | Owner name shown in the menu. |
+| `PREFIX` | Default prefix (default `.`; `.setprefix` overrides and persists). |
+| `COBALT_API_URL`, `COBALT_API_KEY` | Optional Cobalt-compatible API for YouTube/Instagram/Facebook downloads. TikTok works without it. |
+| `TELEGRAM_BOT_TOKEN` | Optional, for `.tgs`. |
+| `MONGODB_URL` | Optional. Bot settings live in `botdata/` (use a Railway volume to persist). |
+
+Run `npm run audit` to test every command; it rewrites `AUDIT_REPORT.md`.

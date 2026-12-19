@@ -1,4 +1,4 @@
-import { WAMessage, WASocket } from '@adiwajshing/baileys'
+import { WAMessage, WASocket } from 'baileys-pair'
 import { IGroupModel, IUserModel, Collection, IMessage, MessageSerialize } from '@constants'
 
 export const commands = new Collection<String, ICommand>() // new Map<String, ICommand>()
