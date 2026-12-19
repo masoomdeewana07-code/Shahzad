@@ -4,7 +4,7 @@ dotenv.config()
 
 export const groupId = process.env.GROUP_ID || config.groupId
 export const lolhuman = process.env.LOLHUMAN_KEY || config.lolhuman
-export const botname = process.env.BOT_NAME || 'SHAHZAD MD'
+export const botname = 'SHAHZAD MD'
 export const timezone = process.env.TIME_ZONE || config.timezone
 export const footer = process.env.FOOTER || 'SHAHZAD MD'
 export const link_group = process.env.LINK_GROUP || config.link_group

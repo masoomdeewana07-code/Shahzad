@@ -1,8 +1,8 @@
 import { ICommand, commands } from '@constants'
-import os from 'os'
-import mongoose from 'mongoose'
-import { fmtDuration, ownerName, ownerNumbers } from '../../lib/perm'
-import { getBotName, getPrefix } from '../../lib/store'
+import { fmtDuration } from '../../lib/perm'
+import { BRAND, getMenuDp } from '../../lib/brand'
+import { OwnerInfo, verifiedOwners } from '../../lib/identity'
+import { getPrefix } from '../../lib/store'
 import { chunk } from '../../lib/perm'
 
 const ORDER = ['Group', 'Sticker', 'Downloader', 'Audio', 'Reaction', 'Info', 'Utility', 'Owner']
@@ -39,7 +39,19 @@ const line = (p: string, { name, cmd }) => {
     return `• ${p}${name}${al}${flags.length ? ` [${flags.join(', ')}]` : ''} - ${cmd.description || cmd.category}`
 }
 
-const menu: ICommand['callback'] = async ({ client, msg, args }) => {
+/** compact category list that fits the 1000-character caption budget; the full lists follow as text */
+const catLine = (cats: ReturnType<typeof catalog>) => {
+    const items = cats.map(([c, l]) => `${c} ${l.length}`)
+    let out = ''
+    for (let i = 0; i < items.length; i++) {
+        const next = out ? out + ' • ' + items[i] : items[i]
+        if (next.length > 330) return out + ` • +${items.length - i} more (full list below)`
+        out = next
+    }
+    return out
+}
+
+const menu: ICommand['callback'] = async ({ client, msg, message, args }) => {
     const p = getPrefix()
     const cats = catalog()
     const wanted = args[0]?.toLowerCase()
@@ -51,21 +63,39 @@ const menu: ICommand['callback'] = async ({ client, msg, args }) => {
         return msg.reply(`No category or command named "${wanted}". Categories: ${cats.map(([c]) => c).join(', ')}`)
     }
     const total = commands.size
-    const owner = ownerNumbers()[0]
     const connected = (client as any).ws?.readyState === 1 || !!client.user
-    const header =
-        `╭━━━ *${getBotName()}* ━━━╮\n` +
-        `Hi ${msg.pushName || 'there'}!\n\n` +
-        `Owner: ${ownerName()}${owner ? ` (wa.me/${owner})` : ''}\n` +
-        `Status: ${connected ? 'Connected' : 'Disconnected'}\n` +
-        `Runtime: ${fmtDuration(process.uptime())}\n` +
-        `Prefix: ${p}\n` +
-        `Commands: *${total}* registered (+${aliasCount()} aliases)\n` +
-        `Memory: ${(process.memoryUsage().rss / 1048576).toFixed(0)} MB / ${(os.totalmem() / 1073741824).toFixed(1)} GB\n` +
-        `Database: ${mongoose.connection.readyState === 1 ? 'MongoDB' : 'local storage'}\n` +
-        `╰━━━━━━━━━━━━━━━━━╯\n` +
-        `Tip: ${p}menu <category> or ${p}menu <command> for details.`
-    await msg.reply(header)
+    const owners = await Promise.race([verifiedOwners(client), new Promise<OwnerInfo[]>((r) => setTimeout(() => r([]), 4000))]).catch(() => [] as OwnerInfo[])
+    const o = owners[0]
+    const caption =
+        `╭━━━〔 *${BRAND.botName}* 〕━━━╮\n` +
+        `┃ Hi ${msg.pushName || 'there'}\n` +
+        `┃ Owner: ${BRAND.ownerName}${o?.verified ? ' ✔ verified' : ''}\n` +
+        `┃ Version: ${BRAND.version}\n` +
+        `┃ Status: ${connected ? 'Online' : 'Offline'}\n` +
+        `┃ Uptime: ${fmtDuration(process.uptime())}\n` +
+        `┃ Prefix: ${p}\n` +
+        `┃ Commands: ${total} registered\n` +
+        `╰━━━━━━━━━━━━━━━━━━╯\n\n` +
+        `📢 *Channel:* ${BRAND.channel.name}\n${BRAND.channel.link}\n` +
+        `🆔 ${BRAND.channel.jid}\n\n` +
+        `*Categories*\n${catLine(cats)}\n\n` +
+        `Use ${p}menu <category> or ${p}menu <command> for details.`
+    const dp = await getMenuDp()
+    if (dp) {
+        await client
+            .sendMessage(
+                msg.from,
+                {
+                    image: dp.buf,
+                    caption: caption.slice(0, 1000),
+                    contextInfo: { externalAdReply: { title: `${BRAND.botName} • ${BRAND.version}`, body: `Channel: ${BRAND.channel.name}`, sourceUrl: BRAND.channel.link, mediaType: 1, renderLargerThumbnail: false } },
+                } as any,
+                { quoted: message }
+            )
+            .catch(async () => msg.reply(caption))
+    } else {
+        await msg.reply(caption)
+    }
     // category blocks, packed into messages under ~3500 characters
     const blocks = cats.flatMap(([c, l]) => {
         const lines = l.map((x) => line(p, x))

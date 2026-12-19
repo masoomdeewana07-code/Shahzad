@@ -11,6 +11,7 @@ import { IMessage, MessageSerialize, IGroupModel, IUserModel, ICommand } from '@
 import mongoose from 'mongoose'
 import { getPrefix, getBotName, isActive, peekChat, bumpUsage } from '../lib/store'
 import { isOwner, isAdminOf } from '../lib/perm'
+import { emojiFor, firstReaction, isStatefulToggle, SELF_REACTING } from '../lib/reactions'
 import { addRentGroup, findGroup } from '@utils/group.utils'
 import toMS from 'ms'
 import { expUpdate, findUser, setAfk } from '@utils/user.utils'
@@ -103,16 +104,20 @@ export class CommandHandler {
             if (msg.isSelf && !senderIsOwner) return
             let User: IUserModel = db ? await findUser(msg.sender) : defaultUser(msg.sender)
             User.owner = senderIsOwner || !!User.owner
+            const deny = (text: string) => {
+                if (isActive(from, 'react') && firstReaction(message.key.id)) client.sendMessage(from, { react: { text: '🚫', key: message.key } }).catch(() => {})
+                return msg.reply(text)
+            }
             if (msg.isGroup && peekChat(from).mute && !isSenderAdmin && !senderIsOwner) return
             if (User?.banned) return msg.reply(shortMessage.isBan)
             if (getCommand?.premiumOnly && !User.premium && !User.owner) return msg.reply(shortMessage.isPrem)
             if ((getCommand?.adminGroup || getCommand?.groupOnly || getCommand?.isBotAdmin) && !msg.isGroup) return msg.reply('This command can only be used in groups.')
             if (getCommand?.privateOnly && msg.isGroup) return msg.reply(shortMessage.privateOnly)
             if (getCommand?.isAdminBot && !User.admin && !User.owner) return msg.reply(shortMessage.adminOnly)
-            if (getCommand?.ownerOnly && !User.owner) return msg.reply('This command is only for the bot owner.')
+            if (getCommand?.ownerOnly && !User.owner) return deny('This command is only for the bot owner.')
             if (getCommand?.maintenance && !User.owner && !User.admin) return msg.reply(shortMessage.maintenance)
-            if (getCommand?.adminGroup && !isSenderAdmin && !User.owner && !User.admin) return msg.reply('Only group admins can use this command.')
-            if (getCommand?.isBotAdmin && !isBotAdmin) return msg.reply('Make me a group admin first, then try again.')
+            if (getCommand?.adminGroup && !isSenderAdmin && !User.owner && !User.admin) return deny('Only group admins can use this command.')
+            if (getCommand?.isBotAdmin && !isBotAdmin) return deny('Make me a group admin first, then try again.')
             if (getCommand?.nsfw) {
                 if (isGroup && Group.safe) return msg.reply(shortMessage.group.antinsfw)
                 if (!User.age) return msg.reply(shortMessage.register.setAge)
@@ -134,7 +139,11 @@ export class CommandHandler {
             }
             console.log(...command_log)
             bumpUsage(getCommand['__name'] || command)
-            if (isActive(from, 'react')) client.sendMessage(from, { react: { text: '⏳', key: message.key } }).catch(() => {})
+            const cname: string = getCommand['__name'] || command
+            const stateful = isStatefulToggle(cname, args[0])
+            const sendReact = (text: string) => client.sendMessage(from, { react: { text, key: message.key } }).catch(() => {})
+            // one reaction on the command message itself; toggle commands react after they ran (state-dependent)
+            if (!stateful && !SELF_REACTING.has(cname) && isActive(from, 'react') && firstReaction(message.key.id)) sendReact(emojiFor(cname, getCommand.category))
 
             let ok = true
             try {
@@ -148,7 +157,9 @@ export class CommandHandler {
                     await msg.reply(`Something went wrong running ${prefix}${command}: ${error?.message || 'unknown error'}`, true).catch(() => {})
                 }
             }
-            if (isActive(from, 'react')) client.sendMessage(from, { react: { text: ok ? '✅' : '❌', key: message.key } }).catch(() => {})
+            if (!ok) {
+                if (isActive(from, 'react')) sendReact('❌')
+            } else if (stateful && (cname === 'react' || isActive(from, 'react')) && firstReaction(message.key.id)) sendReact(emojiFor(cname, getCommand.category, args[0]))
         } else {
             if (msg.isGroup || msg.isSelf || command) return
             if (getTime && Date.now() < getTime + cdStartMessage) return

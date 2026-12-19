@@ -1,10 +1,8 @@
 import { startConnection } from '@utils/connect.utils'
 import { autonodecron } from '@utils/cron.utils'
 import { mongodb } from '@utils/database/mongodb'
-import { clearSession } from '@utils/helper.utils'
 import connect from './server'
 
-clearSession()
 mongodb(process.env.MONGODB_URL)
 
 // Start the website first so it stays up even if the main bot connection fails.

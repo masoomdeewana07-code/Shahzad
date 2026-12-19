@@ -56,8 +56,8 @@ const save = () => {
 }
 
 export const getPrefix = () => data.prefix || process.env.PREFIX || '.'
+export const getBotName = () => 'SHAHZAD MD'
 export const setPrefix = (p: string) => ((data.prefix = p), save())
-export const getBotName = () => data.botName || process.env.BOT_NAME || 'SHAHZAD MD'
 export const setBotName = (n: string) => ((data.botName = n), save())
 
 export const chat = (jid: string): ChatSettings => data.chats[jid] || (data.chats[jid] = {})
@@ -73,7 +73,8 @@ export const setAllFeatures = (on: boolean) => {
 }
 export const featureStates = () => ({ ...data.features })
 /** a feature is effective only when the master switch AND the chat switch are on */
-export const isActive = (jid: string, f: Feature) => featureMaster(f) && !!peekChat(jid)[f]
+/** reactions to commands are on by default; every other feature is opt-in per chat */
+export const isActive = (jid: string, f: Feature) => featureMaster(f) && (f === 'react' ? peekChat(jid).react !== false : !!peekChat(jid)[f])
 
 export const addWarn = (group: string, user: string) => {
     const c = chat(group)

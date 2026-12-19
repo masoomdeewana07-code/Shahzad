@@ -1,3 +1,4 @@
+import { BRAND } from './brand'
 import { WASocket } from 'baileys-pair'
 
 /** strip device suffix: 123:4@s.whatsapp.net -> 123@s.whatsapp.net */
@@ -10,7 +11,7 @@ export const ownerNumbers = (): string[] =>
         .split(',')
         .map((v) => v.replace(/\D/g, ''))
         .filter(Boolean)
-export const ownerName = () => process.env.OWNER_NAME || 'SHAHZAD'
+export const ownerName = () => BRAND.ownerName
 
 /** true only for numbers configured in OWNER_NUMBER (or the connected account itself) */
 export const isOwner = (jid: string, myId?: string) => {

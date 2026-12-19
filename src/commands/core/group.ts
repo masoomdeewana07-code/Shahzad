@@ -319,13 +319,18 @@ export const multi: Record<string, ICommand> = {
             await msg.reply(text)
         },
     },
-    getjid: {
-        aliases: ['jid', 'getid'],
+    groupinfo: {
+        aliases: ['ginfo'],
         category: 'Group',
-        description: 'Show the JID of this chat, or of a mentioned/replied user',
-        callback: async ({ msg, args }) => {
-            const t = targetsOf(msg, args)[0]
-            await msg.reply(t ? `User JID: ${t}` : `Chat JID: ${msg.from}\nYour JID: ${msg.sender}`)
+        description: 'Name, JID, creator, member/admin counts and settings of this group',
+        groupOnly: true,
+        cooldown: 5,
+        callback: async ({ client, msg, message }) => {
+            const meta: any = await fresh(client, msg.from)
+            const admins = (meta.participants || []).filter((p) => p.admin)
+            const created = meta.creation ? new Date(meta.creation * 1000).toUTCString() : 'unknown'
+            await client.sendMessage(msg.from, { mentions: meta.owner ? [meta.owner] : [], text:
+                `*Group info*\nName: ${meta.subject}\nJID: ${meta.id}\nCreator: ${meta.owner ? '@' + numberOf(meta.owner) : 'unknown'}\nCreated: ${created}\nMembers: ${(meta.participants || []).length}\nAdmins: ${admins.length}\nMessages: ${meta.announce ? 'admins only' : 'all members'}\nEdit info: ${meta.restrict ? 'admins only' : 'all members'}${meta.desc ? `\nDescription: ${String(meta.desc).slice(0, 300)}` : ''}\nWelcome: ${peekChat(msg.from).welcome ? 'on' : 'off'} | Antilink: ${peekChat(msg.from).antilink ? 'on' : 'off'}` }, { quoted: message })
         },
     },
     antilink: {
