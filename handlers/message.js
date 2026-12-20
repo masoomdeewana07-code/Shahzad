@@ -1,16 +1,29 @@
 const { readMode } = require("../lib/modeStore");
 
 function digitsOnly(jid = "") {
-  return String(jid).split("@")[0].split(":")[0].replace(/\D/g, "");
+  return String(jid)
+    .split("@")[0]
+    .split(":")[0]
+    .replace(/\D/g, "");
 }
 
 function isOwner(msg, config = {}) {
-  const sender = digitsOnly(msg.key?.participant || msg.key?.remoteJid || "");
-  const owners = []
-    .concat(config.ownerNumbers || [], config.ownerNumber || [], (process.env.OWNER_NUMBERS || "").split(","))
-    .map((n) => String(n || "").replace(/\D/g, ""))
+  const sender = digitsOnly(
+    msg.key?.participant ||
+    msg.key?.remoteJid ||
+    ""
+  );
+
+  const owners = [
+    ...(config.ownerNumbers || []),
+    ...(process.env.OWNER_NUMBERS || "").split(",")
+  ]
+    .map(number =>
+      String(number).replace(/\D/g, "")
+    )
     .filter(Boolean);
-  return Boolean(sender && owners.includes(sender));
+
+  return sender && owners.includes(sender);
 }
 
 function extractBody(message = {}) {
@@ -19,45 +32,97 @@ function extractBody(message = {}) {
     message.extendedTextMessage?.text ||
     message.imageMessage?.caption ||
     message.videoMessage?.caption ||
+    message.documentMessage?.caption ||
     ""
   ).trim();
 }
 
-async function handleMessage(sock, msg, commands, runtime, config = {}) {
-  if (!msg?.message || msg.key?.remoteJid === "status@broadcast") return;
+async function handleMessage(
+  sock,
+  msg,
+  commands,
+  runtime = {},
+  config = {}
+) {
+  if (
+    !msg?.message ||
+    msg.key?.remoteJid === "status@broadcast"
+  ) return;
 
-  runtime.mode = readMode(runtime.mode || "public");
+  runtime.mode = readMode(
+    runtime.mode || "public"
+  );
+
   const body = extractBody(msg.message);
+
   if (!body) return;
 
-  if (runtime.mode === "private" && !isOwner(msg, config)) {
-    return;
-  }
+  if (
+    runtime.mode === "private" &&
+    !isOwner(msg, config)
+  ) return;
 
   const normalized = body.replace(/\s+/g, " ");
-  if (normalized === "موڈ پرائیویٹ" || normalized === "موڈ پرائیوٹ" || normalized === "موڈ پبلک") {
-    const modeCmd = commands.get("mode");
-    if (modeCmd) {
-      const target = normalized.includes("پبلک") ? ["public"] : ["private"];
-      await modeCmd.execute({ sock, msg, args: target, config, runtime, rawText: normalized });
+
+  if (
+    normalized === "موڈ پرائیویٹ" ||
+    normalized === "موڈ پرائیوٹ" ||
+    normalized === "موڈ پبلک"
+  ) {
+    const command = commands.get("mode");
+
+    if (command) {
+      await command.execute({
+        sock,
+        msg,
+        args: [
+          normalized.includes("پبلک")
+            ? "public"
+            : "private"
+        ],
+        config,
+        runtime,
+        rawText: normalized
+      });
     }
+
     return;
   }
 
-  const prefix = runtime.prefix || config.prefix || process.env.BOT_PREFIX || ".";
+  const prefix =
+    runtime.prefix ||
+    config.prefix ||
+    ".";
+
   if (!body.startsWith(prefix)) return;
 
-  const parts = body.slice(prefix.length).trim().split(/\s+/);
-  const cmdName = (parts.shift() || "").toLowerCase();
+  const parts = body
+    .slice(prefix.length)
+    .trim()
+    .split(/\s+/);
+
+  const cmdName = (
+    parts.shift() || ""
+  ).toLowerCase();
+
   if (!cmdName) return;
 
-  const command =
-    commands.get(cmdName) ||
-    [...commands.values()].find((c) => Array.isArray(c.aliases) && c.aliases.includes(cmdName));
+  const command = commands.get(cmdName);
 
   if (!command) return;
 
-  await command.execute({ sock, msg, args: parts, config, runtime, rawText: body });
+  await command.execute({
+    sock,
+    msg,
+    args: parts,
+    config,
+    runtime,
+    rawText: body,
+    chatJid: msg.key.remoteJid,
+    commands
+  });
 }
 
-module.exports = { handleMessage };
+module.exports = {
+  handleMessage
+};
