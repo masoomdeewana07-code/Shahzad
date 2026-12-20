@@ -2,23 +2,63 @@ const fs = require("fs");
 const path = require("path");
 
 function loadCommands(dir, map = new Map()) {
-  if (!fs.existsSync(dir)) return map;
+  if (!fs.existsSync(dir)) {
+    return map;
+  }
 
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
+  const entries = fs.readdirSync(dir, {
+    withFileTypes: true
+  });
+
+  for (const entry of entries) {
+    const fullPath = path.join(
+      dir,
+      entry.name
+    );
+
     if (entry.isDirectory()) {
       loadCommands(fullPath, map);
-    } else if (entry.isFile() && entry.name.endsWith(".js")) {
-      const cmd = require(fullPath);
-      if (cmd?.name) {
-        map.set(cmd.name.toLowerCase(), cmd);
-        for (const alias of cmd.aliases || []) {
-          map.set(alias.toLowerCase(), cmd);
-        }
+      continue;
+    }
+
+    if (
+      !entry.isFile() ||
+      !entry.name.endsWith(".js")
+    ) continue;
+
+    try {
+      const command = require(fullPath);
+
+      if (!command?.name || typeof command.execute !== "function") {
+        console.warn(
+          `Invalid command file: ${fullPath}`
+        );
+        continue;
       }
+
+      map.set(
+        command.name.toLowerCase(),
+        command
+      );
+
+      for (const alias of command.aliases || []) {
+        map.set(
+          String(alias).toLowerCase(),
+          command
+        );
+      }
+
+    } catch (err) {
+      console.error(
+        `Command loading failed: ${fullPath}`,
+        err.message
+      );
     }
   }
+
   return map;
 }
 
-module.exports = { loadCommands };
+module.exports = {
+  loadCommands
+};
