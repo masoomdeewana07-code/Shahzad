@@ -2,12 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-
-<meta name="viewport"
-content="width=device-width, initial-scale=1.0">
-
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#050806">
-
 <title>SHAHZAD MD PAIRING PORTAL</title>
 
 <style>
@@ -72,6 +68,7 @@ button {
 
 button:disabled {
   opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .codebox {
@@ -125,7 +122,6 @@ button:disabled {
   object-fit: contain;
   margin-top: 18px;
 }
-
 </style>
 </head>
 
@@ -136,88 +132,73 @@ button:disabled {
 <h1>SHAHZAD MD PAIRING PORTAL</h1>
 
 <p>
-Owner: SHAHZAD JAKHMI<br>
+Owner: SHAHZAD ZAKHMI<br>
 Enter WhatsApp number with country code.
 </p>
 
 <form id="pairForm">
+  <input
+    id="phone"
+    name="phone"
+    type="tel"
+    inputmode="numeric"
+    autocomplete="tel"
+    placeholder="923001234567"
+    maxlength="15"
+    required
+  >
 
-<input
-id="phone"
-type="tel"
-inputmode="numeric"
-placeholder="923001234567"
-maxlength="18"
-required
->
-
-<button id="submitBtn" type="submit">
-GENERATE PAIRING CODE
-</button>
-
+  <button id="submitBtn" type="submit">
+    GENERATE PAIRING CODE
+  </button>
 </form>
 
 <div id="codeBox" class="codebox">
-
-YOUR PAIRING CODE
-
-<div id="codeValue" class="code"></div>
-
-<button id="copyBtn" type="button">
-COPY PAIRING CODE
-</button>
-
+  YOUR PAIRING CODE
+  <div id="codeValue" class="code"></div>
+  <button id="copyBtn" type="button">
+    COPY PAIRING CODE
+  </button>
 </div>
 
 <div
-id="status"
-class="status"
-role="status"
-aria-live="polite">
+  id="status"
+  class="status"
+  role="status"
+  aria-live="polite">
 </div>
 
 <div class="steps">
-
-<b>HOW TO LINK WHATSAPP</b><br>
-
-1. Open WhatsApp.<br>
-
-2. Go to Linked Devices.<br>
-
-3. Select Link a Device.<br>
-
-4. Select Link with phone number instead.<br>
-
-5. Enter your pairing code.
-
-<br><br>
-
-Never share your pairing code with anyone.
-
+  <b>HOW TO LINK WHATSAPP</b><br>
+  1. Open WhatsApp.<br>
+  2. Go to Linked Devices.<br>
+  3. Select Link a Device.<br>
+  4. Select Link with phone number instead.<br>
+  5. Enter your pairing code.
+  <br><br>
+  Never share your pairing code with anyone.
 </div>
 
 <div class="links">
+  <a
+    href="https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22"
+    target="_blank"
+    rel="noopener">
+    OFFICIAL CHANNEL
+  </a>
 
-<a
-href="https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22"
-target="_blank"
-rel="noopener">
-OFFICIAL CHANNEL
-</a>
-
-<a
-href="https://raw.githubusercontent.com/masoomdeewana07-code/Shahzad/refs/heads/master/design_02_panel_2.png"
-target="_blank"
-rel="noopener">
-BOT DP / MENU
-</a>
-
+  <a
+    href="https://raw.githubusercontent.com/masoomdeewana07-code/Shahzad/refs/heads/master/design_02_panel_2.png"
+    target="_blank"
+    rel="noopener">
+    BOT DP / MENU
+  </a>
 </div>
 
 <img
-class="brand"
-src="https://raw.githubusercontent.com/masoomdeewana07-code/Shahzad/refs/heads/master/design_02_panel_2.png"
-alt="SHAHZAD MD">
+  class="brand"
+  src="https://raw.githubusercontent.com/masoomdeewana07-code/Shahzad/refs/heads/master/design_02_panel_2.png"
+  alt="SHAHZAD MD">
 
 </main>
 
