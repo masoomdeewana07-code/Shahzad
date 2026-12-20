@@ -1,128 +1,98 @@
 const { readMode } = require("../lib/modeStore");
+const { readDB, writeDB } = require("../lib/db");
+const { extractText, getSenderJid } = require("../lib/text");
+const { isOwner } = require("../lib/auth");
+const { detectMedia, downloadTarget } = require("../lib/media");
 
-function digitsOnly(jid = "") {
-  return String(jid)
-    .split("@")[0]
-    .split(":")[0]
-    .replace(/\D/g, "");
+function getReactSettings(sessionId = "default") {
+  const db = readDB("settings", { react: {} });
+  const entry = db.react?.[sessionId];
+  if (typeof entry === "boolean") {
+    return { enabled: entry, emoji: "⚡" };
+  }
+  return {
+    enabled: entry?.enabled ?? true,
+    emoji: entry?.emoji || "⚡"
+  };
 }
 
-function isOwner(msg, config = {}) {
-  const sender = digitsOnly(
-    msg.key?.participant ||
-    msg.key?.remoteJid ||
-    ""
-  );
-
-  const owners = [
-    ...(config.ownerNumbers || []),
-    ...(process.env.OWNER_NUMBERS || "").split(",")
-  ]
-    .map(number =>
-      String(number).replace(/\D/g, "")
-    )
-    .filter(Boolean);
-
-  return sender && owners.includes(sender);
+function setReactSettings(sessionId, patch) {
+  const db = readDB("settings", { react: {} });
+  const current = getReactSettings(sessionId);
+  db.react[sessionId] = { ...current, ...patch };
+  writeDB("settings", db);
+  return db.react[sessionId];
 }
 
-function extractBody(message = {}) {
-  return (
-    message.conversation ||
-    message.extendedTextMessage?.text ||
-    message.imageMessage?.caption ||
-    message.videoMessage?.caption ||
-    message.documentMessage?.caption ||
-    ""
-  ).trim();
-}
+async function handleMessage(sock, msg, commands, runtime, config) {
+  if (!msg || !msg.message || msg.key?.fromMe) return;
 
-async function handleMessage(
-  sock,
-  msg,
-  commands,
-  runtime = {},
-  config = {}
-) {
-  if (
-    !msg?.message ||
-    msg.key?.remoteJid === "status@broadcast"
-  ) return;
+  const jid = msg.key.remoteJid;
+  if (!jid || jid === "status@broadcast") return;
 
-  runtime.mode = readMode(
-    runtime.mode || "public"
-  );
+  const senderJid = getSenderJid(msg, sock);
+  const owner = isOwner(senderJid, config, sock);
 
-  const body = extractBody(msg.message);
+  // ہر میسج پر تازہ موڈ پڑھیں تاکہ .mode تبدیل ہوتے ہی فوراً اثر کرے
+  const currentMode = readMode(runtime?.mode || config.mode || "public");
+  if (runtime) runtime.mode = currentMode;
 
-  if (!body) return;
-
-  if (
-    runtime.mode === "private" &&
-    !isOwner(msg, config)
-  ) return;
-
-  const normalized = body.replace(/\s+/g, " ");
-
-  if (
-    normalized === "موڈ پرائیویٹ" ||
-    normalized === "موڈ پرائیوٹ" ||
-    normalized === "موڈ پبلک"
-  ) {
-    const command = commands.get("mode");
-
-    if (command) {
-      await command.execute({
-        sock,
-        msg,
-        args: [
-          normalized.includes("پبلک")
-            ? "public"
-            : "private"
-        ],
-        config,
-        runtime,
-        rawText: normalized
-      });
-    }
-
+  // پرائیویٹ موڈ میں صرف مالک کی بات مانیں؛ کسی اور کو ریپلائی یا ری ایکٹ نہ دیں
+  if (currentMode === "private" && !owner) {
     return;
   }
 
-  const prefix =
-    runtime.prefix ||
-    config.prefix ||
-    ".";
+  const sessionId = runtime?.sessionId || "default";
+  const prefix = runtime?.prefix || config.prefix || ".";
+  const text = extractText(msg).trim();
 
-  if (!body.startsWith(prefix)) return;
+  const reactCfg = getReactSettings(sessionId);
+  const isCommand = text.startsWith(prefix);
 
-  const parts = body
-    .slice(prefix.length)
-    .trim()
-    .split(/\s+/);
+  if (isCommand && reactCfg.enabled) {
+    try {
+      await sock.sendMessage(jid, {
+        react: { text: reactCfg.emoji, key: msg.key }
+      });
+    } catch (_) {}
+  }
 
-  const cmdName = (
-    parts.shift() || ""
-  ).toLowerCase();
+  if (!isCommand) return;
 
+  const withoutPrefix = text.slice(prefix.length).trim();
+  const [rawName, ...args] = withoutPrefix.split(/\s+/);
+  const cmdName = (rawName || "").toLowerCase();
   if (!cmdName) return;
 
   const command = commands.get(cmdName);
-
   if (!command) return;
 
-  await command.execute({
-    sock,
-    msg,
-    args: parts,
-    config,
-    runtime,
-    rawText: body,
-    chatJid: msg.key.remoteJid,
-    commands
-  });
+  if (command.ownerOnly && !owner) {
+    return;
+  }
+
+  const media = detectMedia(msg);
+  const ctx = {
+    jid,
+    senderJid,
+    isOwner: owner,
+    prefix,
+    mode: currentMode,
+    sessionId,
+    text,
+    args,
+    media,
+    downloadMedia: () => downloadTarget(sock, msg, media, config),
+    getReactSettings: () => getReactSettings(sessionId),
+    setReactSettings: (patch) => setReactSettings(sessionId, patch),
+    config
+  };
+
+  await command.execute(sock, msg, ctx);
 }
 
 module.exports = {
-  handleMessage
+  handleMessage,
+  getReactSettings,
+  setReactSettings
 };
