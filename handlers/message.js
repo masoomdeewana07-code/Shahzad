@@ -1,5 +1,5 @@
 const { readMode } = require("../lib/modeStore");
-const { readDB, writeDB } = require("../lib/db");
+const { readDB, writeDB } = require("../lib/database");
 const { extractText, getSenderJid } = require("../lib/text");
 const { isOwner } = require("../lib/auth");
 const { detectMedia, downloadTarget } = require("../lib/media");
