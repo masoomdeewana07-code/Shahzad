@@ -4,24 +4,111 @@ const { extractText, getSenderJid } = require("../lib/text");
 const { isOwner } = require("../lib/auth");
 const { detectMedia, downloadTarget } = require("../lib/media");
 
+// کمانڈ کے نام کے حساب سے ڈیفالٹ ایموجیز
+const DEFAULT_COMMAND_EMOJIS = {
+  // مینیو اور اسٹیٹس
+  menu: "📜",
+  help: "📜",
+  list: "📜",
+  ping: "🏓",
+  speed: "⚡",
+  status: "📊",
+  alive: "✅",
+
+  // اسٹیکرز اور میڈیا
+  sticker: "🎨",
+  s: "🎨",
+  ssticker: "🔊",
+  soundsticker: "🔊",
+  ss: "🔊",
+  tomp3: "🎧",
+  mp3: "🎧",
+  audio: "🎵",
+  video: "🎬",
+  photo: "🖼️",
+  img: "🖼️",
+
+  // سوشل میڈیا / سرچ
+  yts: "🔎",
+  ytsearch: "🔎",
+  searchyt: "🔎",
+  play: "🎵",
+  song: "🎵",
+  yt: "▶️",
+  tiktok: "🎵",
+  tt: "🎵",
+  ig: "📸",
+  insta: "📸",
+  fb: "📘",
+  tts: "🗣️",
+
+  // اونر اور سیٹنگز
+  mode: "⚙️",
+  public: "🌍",
+  private: "🔒",
+  react: "😎",
+  autoreact: "😎",
+  rx: "😎"
+};
+
 function getReactSettings(sessionId = "default") {
   const db = readDB("settings", { react: {} });
   const entry = db.react?.[sessionId];
+
   if (typeof entry === "boolean") {
-    return { enabled: entry, emoji: "⚡" };
+    return {
+      enabled: entry,
+      mode: "auto",
+      emoji: "⚡",
+      customMap: {}
+    };
   }
+
   return {
     enabled: entry?.enabled ?? true,
-    emoji: entry?.emoji || "⚡"
+    mode: entry?.mode || "auto", // "auto" یا "fixed"
+    emoji: entry?.emoji || "⚡",
+    customMap: entry?.customMap || {}
   };
 }
 
 function setReactSettings(sessionId, patch) {
   const db = readDB("settings", { react: {} });
   const current = getReactSettings(sessionId);
-  db.react[sessionId] = { ...current, ...patch };
+  db.react[sessionId] = {
+    ...current,
+    ...patch,
+    customMap: patch.customMap ?? current.customMap
+  };
   writeDB("settings", db);
   return db.react[sessionId];
+}
+
+function pickCommandEmoji(cmdName, command, reactCfg) {
+  if (reactCfg.mode === "fixed") {
+    return reactCfg.emoji || "⚡";
+  }
+
+  // 1. اگر اونر نے اس کمانڈ کے لیے اپنا ایموجی سیٹ کیا ہو
+  if (reactCfg.customMap && reactCfg.customMap[cmdName]) {
+    return reactCfg.customMap[cmdName];
+  }
+
+  // 2. کمانڈ کے نام سے میچ کریں
+  if (DEFAULT_COMMAND_EMOJIS[cmdName]) {
+    return DEFAULT_COMMAND_EMOJIS[cmdName];
+  }
+
+  // 3. کمانڈ کی کیٹیگری کے حساب سے فال بیک ایموجی
+  const category = (command?.category || "").toLowerCase();
+  if (category === "sticker") return "🎨";
+  if (category === "media") return "🎬";
+  if (category === "social") return "🔎";
+  if (category === "owner") return "👑";
+  if (category === "group") return "👥";
+
+  // 4. آخری ڈیفالٹ ایموجی
+  return reactCfg.emoji || "⚡";
 }
 
 async function handleMessage(sock, msg, commands, runtime, config) {
@@ -33,7 +120,7 @@ async function handleMessage(sock, msg, commands, runtime, config) {
   const senderJid = getSenderJid(msg, sock);
   const owner = isOwner(senderJid, config, sock);
 
-  // ہر میسج پر تازہ موڈ پڑھیں تاکہ .mode تبدیل ہوتے ہی فوراً اثر کرے
+  // ہر میسج پر تازہ موڈ پڑھیں
   const currentMode = readMode(runtime?.mode || config.mode || "public");
   if (runtime) runtime.mode = currentMode;
 
@@ -46,18 +133,7 @@ async function handleMessage(sock, msg, commands, runtime, config) {
   const prefix = runtime?.prefix || config.prefix || ".";
   const text = extractText(msg).trim();
 
-  const reactCfg = getReactSettings(sessionId);
-  const isCommand = text.startsWith(prefix);
-
-  if (isCommand && reactCfg.enabled) {
-    try {
-      await sock.sendMessage(jid, {
-        react: { text: reactCfg.emoji, key: msg.key }
-      });
-    } catch (_) {}
-  }
-
-  if (!isCommand) return;
+  if (!text.startsWith(prefix)) return;
 
   const withoutPrefix = text.slice(prefix.length).trim();
   const [rawName, ...args] = withoutPrefix.split(/\s+/);
@@ -69,6 +145,16 @@ async function handleMessage(sock, msg, commands, runtime, config) {
 
   if (command.ownerOnly && !owner) {
     return;
+  }
+
+  const reactCfg = getReactSettings(sessionId);
+  if (reactCfg.enabled) {
+    const chosenEmoji = pickCommandEmoji(cmdName, command, reactCfg);
+    try {
+      await sock.sendMessage(jid, {
+        react: { text: chosenEmoji, key: msg.key }
+      });
+    } catch (_) {}
   }
 
   const media = detectMedia(msg);
@@ -94,5 +180,6 @@ async function handleMessage(sock, msg, commands, runtime, config) {
 module.exports = {
   handleMessage,
   getReactSettings,
-  setReactSettings
+  setReactSettings,
+  DEFAULT_COMMAND_EMOJIS
 };
