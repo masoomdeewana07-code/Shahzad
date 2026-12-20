@@ -1,35 +1,55 @@
 name: Sync package-lock.json
 
 on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "package.json"
+      - ".github/workflows/sync-lockfile.yml"
   workflow_dispatch:
+
+concurrency:
+  group: sync-lockfile-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
-  sync:
+  sync-lockfile:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repo
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
 
-      - name: Generate lockfile
-        run: npm install --package-lock-only
+      - name: Check package.json
+        run: |
+          test -f package.json
+          node -v
+          npm -v
 
-      - name: Commit and push updated lockfile
+      - name: Generate or update package-lock.json
+        run: |
+          npm install --package-lock-only --no-audit --no-fund
+
+      - name: Commit and push if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package-lock.json
-          if git diff --staged --quiet; then
-            echo "No lockfile changes"
-          else
-            git commit -m "chore: sync package-lock.json"
-            git push
+          if git diff --cached --quiet; then
+            echo "package-lock.json already up to date."
+            exit 0
           fi
+          git commit -m "chore: sync package-lock.json [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}
