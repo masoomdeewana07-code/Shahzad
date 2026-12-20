@@ -1,6 +1,19 @@
 const fs = require("fs");
 const path = require("path");
-const config = require("../config");
+
+function loadConfig() {
+  const candidates = ["../../config", "../config", "../../config.js", "../config.js"];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch (_) {
+      // Try next path
+    }
+  }
+  return {};
+}
+
+const config = loadConfig();
 
 // ==========================================
 // SHAHZAD MD — PROFESSIONAL FULL MENU
@@ -165,17 +178,18 @@ function escapeRegExp(str) {
 }
 
 function buildHeader(context = {}) {
-  const prefix = context.prefix || config.prefix || config.PREFIX || ".";
+  const prefix = context.prefix || config.prefix || config.PREFIX || process.env.PREFIX || ".";
   const mode = String(
     context.mode ||
     context.settings?.bot_mode ||
     config.mode ||
     config.DEFAULT_MODE ||
+    process.env.DEFAULT_MODE ||
     "PUBLIC"
   ).toUpperCase();
 
-  const botName = config.botName || config.BOT_NAME || "SHAHZAD MD";
-  const ownerName = config.ownerName || config.OWNER_NAME || "SHAHZAD JAKHMI";
+  const botName = config.botName || config.BOT_NAME || process.env.BOT_NAME || "SHAHZAD MD";
+  const ownerName = config.ownerName || config.OWNER_NAME || process.env.OWNER_NAME || "SHAHZAD JAKHMI";
 
   return [
     "╭━━━〔 ✨ SHAHZAD MD ✨ 〕━━━╮",
@@ -199,7 +213,7 @@ function buildHeader(context = {}) {
 }
 
 function buildCommandList(context = {}) {
-  const prefix = context.prefix || config.prefix || config.PREFIX || ".";
+  const prefix = context.prefix || config.prefix || config.PREFIX || process.env.PREFIX || ".";
   const prefixRegex = new RegExp(`^${escapeRegExp(prefix)}`);
 
   const sections = MENU_GROUPS.map((group) => {
@@ -218,7 +232,7 @@ function buildCommandList(context = {}) {
     ].join("\n");
   });
 
-  const channelUrl = config.channelUrl || config.CHANNEL_URL || "";
+  const channelUrl = config.channelUrl || config.CHANNEL_URL || process.env.CHANNEL_URL || "";
 
   return [
     "✨ SHAHZAD MD — COMPLETE MENU ✨",
@@ -231,7 +245,7 @@ function buildCommandList(context = {}) {
       : "┃  Official channel link not configured",
     "╰━━━━━━━━━━━━━━━━━━━━━━╯",
     "",
-    `👑 ${config.ownerName || "SHAHZAD JAKHMI"}`,
+    `👑 ${config.ownerName || config.OWNER_NAME || process.env.OWNER_NAME || "SHAHZAD JAKHMI"}`,
     "✨ THANK YOU FOR USING SHAHZAD MD ✨"
   ].join("\n\n");
 }
