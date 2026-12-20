@@ -1,43 +1,37 @@
 const { writeMode } = require("../lib/modeStore");
 
-function normalizeDigits(jid = "") {
+function digitsOnly(jid = "") {
   return String(jid).split("@")[0].split(":")[0].replace(/\D/g, "");
 }
 
-function isOwnerSender(msg, config) {
-  const senderJid = msg.key?.participant || msg.key?.remoteJid || "";
-  if (msg.key?.fromMe) return true;
-
-  const senderNum = normalizeDigits(senderJid);
-  const ownerNums = []
-    .concat(config.ownerNumber || [], config.ownerNumbers || [])
+function isOwnerMessage(msg, config = {}) {
+  const sender = digitsOnly(msg.key?.participant || msg.key?.remoteJid || "");
+  const owners = []
+    .concat(config.ownerNumbers || [], config.ownerNumber || [], (process.env.OWNER_NUMBERS || "").split(","))
     .map((n) => String(n || "").replace(/\D/g, ""))
     .filter(Boolean);
-
-  return Boolean(senderNum && ownerNums.includes(senderNum));
+  return Boolean(sender && owners.includes(sender));
 }
 
 module.exports = {
   name: "mode",
   aliases: ["موڈ"],
-  async execute({ sock, msg, args, config, runtime, rawText = "" }) {
-    if (!isOwnerSender(msg, config)) {
-      return;
-    }
+  category: "owner",
+  async execute({ sock, msg, args = [], config = {}, runtime, rawText = "" }) {
+    if (!isOwnerMessage(msg, config)) return;
 
-    const joined = `${args.join(" ")} ${rawText}`.toLowerCase();
+    const text = `${args.join(" ")} ${rawText}`.toLowerCase();
     let nextMode = null;
-
-    if (joined.includes("private") || joined.includes("پرائیویٹ") || joined.includes("پرائیوٹ")) {
+    if (text.includes("private") || text.includes("پرائیویٹ") || text.includes("پرائیوٹ")) {
       nextMode = "private";
-    } else if (joined.includes("public") || joined.includes("پبلک")) {
+    } else if (text.includes("public") || text.includes("پبلک")) {
       nextMode = "public";
     }
 
     if (!nextMode) {
       await sock.sendMessage(
         msg.key.remoteJid,
-        { text: `موجودہ موڈ: *${runtime.mode}*\nاستعمال: .mode public / .mode private` },
+        { text: `Current mode: *${runtime.mode}*\nUse: .mode public | .mode private` },
         { quoted: msg }
       );
       return;
@@ -46,7 +40,7 @@ module.exports = {
     runtime.mode = writeMode(nextMode);
     await sock.sendMessage(
       msg.key.remoteJid,
-      { text: `موڈ تبدیل ہو گیا: *${runtime.mode}*` },
+      { text: `SHAHZAD MD mode updated to *${runtime.mode.toUpperCase()}*.` },
       { quoted: msg }
     );
   },
