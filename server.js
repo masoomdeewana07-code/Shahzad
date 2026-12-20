@@ -1,33 +1,124 @@
 require("dotenv").config();
+
 const express = require("express");
 const path = require("path");
 const rateLimit = require("express-rate-limit");
+
+const config = require("./config");
+const { SessionManager } = require("./lib/sessionManager");
 const { createPairingRouter } = require("./web/routes/pairing");
+const { loadCommands } = require("./handlers/command");
+const { handleMessage } = require("./handlers/message");
+const { handleSocketError, handleFatalError } = require("./handlers/error");
+const { readMode } = require("./lib/modeStore");
 
 const app = express();
-app.set("trust proxy", 1);
-app.use(express.json({ limit: "64kb" }));
 
-const portalLimiter = rateLimit({
-  windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000),
-  max: Number(process.env.RATE_LIMIT_MAX || 60),
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "16kb" }));
+
+const manager = new SessionManager();
+const commands = loadCommands(
+  path.join(__dirname, "commands")
+);
+
+const runtime = {
+  prefix: config.prefix,
+  mode: readMode(config.mode)
+};
+
+function createHandlers() {
+  return {
+    onMessage: async (sock, msg, sessionId) => {
+      try {
+        await handleMessage(
+          sock,
+          msg,
+          commands,
+          { ...runtime, sessionId },
+          config
+        );
+      } catch (err) {
+        handleSocketError(
+          `session:${sessionId}:message`,
+          err
+        );
+      }
+    }
+  };
+}
+
+const sessionProvider = {
+  requestPairingCode: (sessionId, phone) =>
+    manager.requestPairingCode(
+      sessionId,
+      phone,
+      createHandlers()
+    ),
+
+  getStatus: (sessionId) =>
+    manager.getStatus(sessionId)
+};
+
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
   standardHeaders: true,
-  legacyHeaders: false,
+  legacyHeaders: false
 });
 
-app.get("/health", (_req, res) => {
+app.get("/health", (req, res) => {
   res.status(200).json({
     ok: true,
-    bot: process.env.BOT_NAME || "SHAHZAD MD",
-    timezone: process.env.TIMEZONE || "Asia/Karachi",
-    uptimeSec: Math.floor(process.uptime()),
+    bot: config.botName,
+    uptime: Math.floor(process.uptime())
   });
 });
 
-app.use("/", portalLimiter, express.static(path.join(__dirname, "web", "public")));
-app.use("/api", portalLimiter, createPairingRouter());
+app.use("/", limiter,
+  express.static(
+    path.join(__dirname, "web", "public")
+  )
+);
 
-const port = Number(process.env.PORT || 8080);
-app.listen(port, () => {
-  console.log(`SHAHZAD MD portal listening on port ${port}`);
+app.use(
+  "/api",
+  limiter,
+  createPairingRouter(sessionProvider)
+);
+
+app.use((err, req, res, next) => {
+  handleSocketError("HTTP", err);
+  res.status(500).json({
+    error: "Internal server error."
+  });
 });
+
+process.on("uncaughtException", err => {
+  handleFatalError("uncaughtException", err);
+});
+
+process.on("unhandledRejection", err => {
+  handleFatalError("unhandledRejection", err);
+});
+
+const PORT = Number(process.env.PORT || 8080);
+
+const server = app.listen(PORT, "0.0.0.0", () => {
+  console.log(
+    `${config.botName} Portal running on port ${PORT}`
+  );
+});
+
+async function shutdown() {
+  console.log("Shutting down SHAHZAD MD...");
+
+  server.close();
+
+  await manager.closeAll();
+
+  process.exit(0);
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
