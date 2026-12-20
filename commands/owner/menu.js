@@ -1,135 +1,303 @@
-const config = require("../../config");
+const fs = require("fs");
+const path = require("path");
+const config = require("../config");
 
-const MENU_CATEGORIES = [
+// ==========================================
+// SHAHZAD MD — PROFESSIONAL FULL MENU
+// ==========================================
+
+const MENU_GROUPS = [
   {
-    title: "MUSIC & VIDEO",
+    title: "🎵 MUSIC & VIDEO",
     commands: [
-      "🎧 .play", "🎵 .song", "🎬 .playvideo", "📹 .video", "🎶 .ytmp3",
-      "🎥 .ytmp4", "🔎 .ytsearch", "📱 .tiktok", "📸 .instagram", "📘 .facebook",
-      "🐦 .twitter", "📌 .pinterest", "🟢 .spotify", "📜 .lyrics", "💿 .album",
-      "📂 .playlist", "🔊 .audio", "🎞️ .mp4", "🎼 .mp3", "✂️ .trim",
-      "🎬 .videotrim", "🗜️ .compress", "🔄 .convert", "🖼️ .thumbnail", "ℹ️ .mediainfo",
-    ],
+      ".play",
+      ".song",
+      ".video",
+      ".playvideo",
+      ".playaudio",
+      ".audio",
+      ".movie"
+    ]
   },
+
   {
-    title: "STICKER & AUDIO",
+    title: "🎨 STICKER & SOUND",
     commands: [
-      "🏷️ .sticker", "✨ .s", "🖼️ .as", "🔁 .tosticker", "📋 .stickerinfo",
-      "✍️ .take", "📥 .steal", "🖼️ .toimg", "🎞️ .attp", "🔤 .ttp",
-      " emoji .emojimix", "⚪ .circle", "✂️ .crop", "🌫️ .blur", "🎭 .removebg",
-      "📦 .stickerpack", "🔉 .soundsticker", "🎵 .audiosticker", "🎙️ .voicesticker", "🎧 .tomp3",
-      "💥 .bass", "🕳️ .deep", "🤖 .robot", "⏪ .reverse", "🎚️ .pitch",
-    ],
+      ".sticker",
+      ".s",
+      ".simage",
+      ".soundsticker",
+      ".as",
+      ".sound",
+      ".mediainfo"
+    ]
   },
+
   {
-    title: "GROUP MANAGEMENT",
+    title: "👥 GROUP MANAGEMENT",
     commands: [
-      "📢 .tagall", "👻 .hidetag", "🛡️ .tagadmin", "👤 .tag", "📍 .taghere",
-      "👢 .kick", "⚡ .k", "🧹 .kickall", "➕ .add", "⬆️ .promote",
-      "⬇️ .demote", "🔇 .mute", "🔊 .unmute", "📊 .groupinfo", "🔗 .grouplink",
-      "✏️ .setgroupname", "🖼️ .setgrouppp", "📝 .setdesc", "👋 .welcome", "🙋 .goodbye",
-      "🛡️ .antilink", "🟢 .antilinkon", "🔴 .antilinkoff", "❤️ .reacton", "🚫 .reactoff",
-    ],
+      ".tagall",
+      ".hidetag",
+      ".admins",
+      ".groupinfo",
+      ".kick",
+      ".k",
+      ".promote",
+      ".demote",
+      ".mute",
+      ".unmute"
+    ]
   },
+
   {
-    title: "SECURITY & MODERATION",
+    title: "🛡️ GROUP SECURITY",
     commands: [
-      "⚙️ .antilinkmode", "⚠️ .warn", "📄 .warnings", "♻️ .resetwarn", "🔨 .ban",
-      "✅ .unban", "🧱 .block", "🔓 .unblock", "🗑️ .delete", "🧽 .purge",
-      "📌 .pin", "📍 .unpin", "🔒 .lock", "🔓 .unlock", "🤬 .antibadword",
-      "➕ .badwordadd", "➖ .badworddel", "🛑 .antispam", "🌊 .antiflood", "🏷️ .antitag",
-      "@ .antimention", "🖼️ .antisticker", "🎞️ .antimedia", "🚨 .antiraid", "👑 .adminonly",
-    ],
+      ".antilink on",
+      ".antilink off",
+      ".welcome on",
+      ".welcome off",
+      ".react on",
+      ".react off"
+    ]
   },
+
   {
-    title: "REACTIONS & FUN",
+    title: "😂 FUN & ENTERTAINMENT",
     commands: [
-      "😀 .react", "👍 .like", "❤️ .love", "🔥 .fire", "😂 .laugh",
-      "😢 .sad", "😠 .angry", "😮 .wow", "👋 .slap", "🤗 .hug",
-      "😘 .kiss", "🙌 .highfive", "💃 .dance", "🃏 .joke", "🤣 .meme",
-      "💬 .quote", "truth .truth", "🎯 .dare", "💞 .ship", "💘 .lovecalc",
-      "🔥 .roast", "🌟 .compliment", "🎱 .8ball", "🧠 .fact", "🧩 .riddle",
-    ],
+      ".joke",
+      ".shayari",
+      ".poetry",
+      ".quote",
+      ".fact",
+      ".dice",
+      ".coin",
+      ".flip",
+      ".random"
+    ]
   },
+
   {
-    title: "PROFILE & BOT INFORMATION",
+    title: "📝 TEXT & CONVERTER TOOLS",
     commands: [
-      "🖼️ .dp", "🔍 .getdp", "🪪 .mydp", "🤖 .botdp", "👤 .profile",
-      "🕵️ .whois", "📞 .number", "🆔 .jid", "👥 .groupmembers", "🛡️ .admins",
-      "👑 .owner", "📣 .report", "📩 .request", "🏓 .ping", "💚 .alive",
-      "⏱️ .runtime", "⏳ .uptime", "🚀 .speed", "📜 .menu", "❓ .help",
-      "📚 .commands", "ℹ️ .info", "📖 .about", "🛟 .support", "📝 .feedback",
-    ],
+      ".count",
+      ".upper",
+      ".lower",
+      ".reverse",
+      ".trim",
+      ".encode",
+      ".base64",
+      ".decode",
+      ".uuid"
+    ]
   },
+
   {
-    title: "TOOLS & UTILITIES",
+    title: "🤖 AI & SUPPORT",
     commands: [
-      "🧮 .calc", "🌦️ .weather", "🌐 .translate", "📖 .define", "📚 .wikipedia",
-      "🔳 .qr", "📷 .readqr", "🔗 .shorturl", "🔭 .expandurl", "🔐 .password",
-      "🖼️ .text2img", "👁️ .ocr", "🎤 .speech", "🗣️ .tts", "💱 .currency",
-      "🕒 .time", "📅 .date", "⏰ .reminder", "📊 .poll", "🗳️ .vote",
-      "🗓️ .schedule", "🗒️ .notes", "💾 .save", "➕ .quoteadd", "🗑️ .quotedel",
-    ],
+      ".ai",
+      ".bug"
+    ]
   },
+
   {
-    title: "OWNER & SYSTEM",
+    title: "📊 BOT INFORMATION",
     commands: [
-      "🔧 .setprefix", "🏷️ .prefix", "✏️ .setname", "🧾 .setbio", "📡 .setstatus",
-      "🖼️ .setpp", "👁️ .autoread", "🎙️ .autorecord", "⚡ .autoreact", "💖 .setreact",
-      "💬 .autoreply", "👋 .setwelcome", "🙋 .setgoodbye", "🌍 .settimezone", "🗣️ .setlanguage",
-      "🎛️ .setmode", "🌐 .public", "🔒 .private", "🕶️ .self", "👥 .groupmode",
-      "👤 .usermode", "🗄️ .backup", "♻️ .restore", "📜 .logs", "🛑 .shutdown",
-    ],
+      ".ping",
+      ".p",
+      ".alive",
+      ".uptime",
+      ".runtime",
+      ".status",
+      ".health",
+      ".time",
+      ".date",
+      ".owner"
+    ]
   },
+
+  {
+    title: "👑 OWNER & BOT SETTINGS",
+    commands: [
+      ".mode",
+      ".mode public",
+      ".mode private"
+    ]
+  },
+
+  {
+    title: "🎙️ PERSONAL AUDIO",
+    commands: [
+      ".me"
+    ]
+  },
+
+  {
+    title: "📖 MENU SHORTCUTS",
+    commands: [
+      ".menu",
+      ".m",
+      ".help"
+    ]
+  }
 ];
 
-function buildMenuText(totalCommands = 200) {
-  const header = [
-    "╔══════════════════════════╗",
-    "⚡ SHAHZAD MD ⚡",
-    "🔥 SHAHZAD JAKHMI 🔥",
-    "╚══════════════════════════╝",
-    `Bot: ${config.botName}`,
-    `Owner: ${config.ownerName}`,
-    `Contact: ${config.ownerContact}`,
-    `Mode: ${config.mode.toUpperCase()}`,
-    `Commands: ${totalCommands}`,
-    "",
-  ].join("\n");
+// Count the entries shown in the menu.
+const TOTAL_COMMANDS = MENU_GROUPS.reduce(
+  (total, group) => total + group.commands.length,
+  0
+);
 
-  const blocks = MENU_CATEGORIES.map((cat) =>
-    [
-      "╔══════════════════════════╗",
-      `📌 ${cat.title}`,
-      "╚══════════════════════════╝",
-      ...cat.commands,
-      "",
-    ].join("\n")
-  );
+function getUptime() {
+  const total = Math.floor(process.uptime());
 
-  const footer = [
-    `Channel: ${config.channelName}`,
-    config.channelUrl,
-  ].join("\n");
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
 
-  return `${header}${blocks.join("\n")}${footer}`;
+  return `${days}d ${hours}h ${minutes}m ${seconds}s`;
 }
 
-module.exports = {
-  name: "menu",
-  aliases: ["help", "commands"],
-  category: "profile",
-  async execute({ sock, msg, chatJid, commands }) {
-    const total = commands?.size ? Math.max(commands.size, 200) : 200;
-    const caption = buildMenuText(total);
+function getTime() {
+  try {
+    return new Intl.DateTimeFormat("en-PK", {
+      timeZone: config.TIMEZONE || "Asia/Karachi",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true
+    }).format(new Date());
+  } catch {
+    return new Date().toLocaleTimeString();
+  }
+}
 
+function buildHeader(context = {}) {
+  const prefix = context.prefix || config.PREFIX || ".";
+
+  const mode = String(
+    context.settings?.bot_mode ||
+    config.DEFAULT_MODE ||
+    "PUBLIC"
+  ).toUpperCase();
+
+  const botName = config.BOT_NAME || "SHAHZAD MD";
+  const ownerName = config.OWNER_NAME || "SHAHZAD ZAKHMI 007";
+
+  return [
+    "╭━━━〔 ✨ SHAHZAD MD ✨ 〕━━━╮",
+    "┃",
+    "┃  بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ",
+    "┃",
+    `┃  🤖 BOT: ${botName}`,
+    `┃  👑 OWNER: ${ownerName}`,
+    `┃  ⚙️ MODE: ${mode}`,
+    `┃  🔰 PREFIX: ${prefix}`,
+    `┃  ⏱️ UPTIME: ${getUptime()}`,
+    `┃  🕒 TIME: ${getTime()}`,
+    `┃  📚 MENU ENTRIES: ${TOTAL_COMMANDS}`,
+    "┃",
+    "╰━━━━━━━━━━━━━━━━━━━━━━╯",
+    "",
+    "✨ Welcome to SHAHZAD MD",
+    "📌 ہر کمانڈ الگ لائن پر لکھی گئی ہے۔",
+    "👇 مکمل کمانڈ لسٹ نیچے دیکھیں۔"
+  ].join("\n");
+}
+
+function buildCommandList(context = {}) {
+  const prefix = context.prefix || config.PREFIX || ".";
+
+  const sections = MENU_GROUPS.map(group => {
+    const commands = group.commands.map(command => {
+      return `┃  🔹 ${command.replace(/^\./, prefix)}`;
+    });
+
+    return [
+      `╭━━━〔 ${group.title} 〕━━━╮`,
+      ...commands,
+      "╰━━━━━━━━━━━━━━━━━━━━━━╯"
+    ].join("\n");
+  });
+
+  return [
+    "✨ SHAHZAD MD — COMPLETE MENU ✨",
+    "",
+    ...sections,
+    "",
+    "╭━━━〔 📢 OFFICIAL CHANNEL 〕━━━╮",
+    config.CHANNEL_URL
+      ? `┃  ${config.CHANNEL_URL}`
+      : "┃  Official channel link not configured",
+    "╰━━━━━━━━━━━━━━━━━━━━━━╯",
+    "",
+    "👑 SHAHZAD ZAKHMI 007",
+    "✨ THANK YOU FOR USING SHAHZAD MD ✨"
+  ].join("\n\n");
+}
+
+async function menuCommand(context = {}) {
+  const {
+    sock,
+    chat,
+    reply,
+    msg
+  } = context;
+
+  const header = buildHeader(context);
+  const commandList = buildCommandList(context);
+
+  // Existing menu image in project root.
+  const menuImage = path.join(
+    __dirname,
+    "../../design_02_panel_2.png"
+  );
+
+  // Send image and short introduction first.
+  if (sock && chat && fs.existsSync(menuImage)) {
+    try {
+      await sock.sendMessage(
+        chat,
+        {
+          image: fs.readFileSync(menuImage),
+          mimetype: "image/png",
+          caption: header
+        },
+        msg ? { quoted: msg } : undefined
+      );
+    } catch (error) {
+      console.error(
+        "[SHAHZAD MD MENU IMAGE ERROR]",
+        error.message
+      );
+
+      await reply(header);
+    }
+  } else {
+    await reply(header);
+  }
+
+  // WhatsApp Read More filler.
+  // WhatsApp decides whether to collapse the message.
+  const readMore = "\u200e".repeat(4001);
+
+  const hiddenMenu =
+    readMore +
+    "\n\n" +
+    commandList;
+
+  // Send all commands separately from the image caption.
+  if (sock && chat) {
     await sock.sendMessage(
-      chatJid,
-      {
-        image: { url: config.menuImageUrl },
-        caption,
-      },
-      { quoted: msg }
+      chat,
+      { text: hiddenMenu },
+      msg ? { quoted: msg } : undefined
     );
-  },
-};
+  } else {
+    await reply(hiddenMenu);
+  }
+
+  return true;
+}
+
+module.exports = menuCommand;
