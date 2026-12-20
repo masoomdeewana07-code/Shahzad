@@ -1,91 +1,88 @@
 const { execFile } = require("child_process");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
 const { promisify } = require("util");
-const sharp = require("sharp");
+const fs = require("fs");
 
-const execFileAsync = promisify(execFile);
+const {
+  tempPath,
+  cleanup,
+  ffmpeg
+} = require("../../lib/media");
 
-function getMediaTarget(msg) {
-  const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-  const src = quoted || msg.message || {};
-  if (src.imageMessage) return { kind: "image", node: src.imageMessage };
-  if (src.videoMessage) return { kind: "video", node: src.videoMessage };
-  return null;
-}
+const {
+  downloadTarget
+} = require("../../handlers/media");
+
+const {
+  imageToWebp,
+  addExif
+} = require("../../lib/sticker");
 
 module.exports = {
   name: "sticker",
-  aliases: ["s", "tosticker"],
+  aliases: ["s", "st"],
   category: "stickers",
-  async execute({ sock, msg, runtime, config = {} }) {
-    const jid = msg.key.remoteJid;
-    const target = getMediaTarget(msg);
 
-    if (!target) {
-      await sock.sendMessage(
-        jid,
-        { text: `تصویر یا ویڈیو پر ریپلائی کر کے ${runtime?.prefix || "."}sticker لکھیں۔` },
-        { quoted: msg }
-      );
-      return;
-    }
-
-    const id = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const inputPath = path.join(os.tmpdir(), `in_${id}.${target.kind === "image" ? "jpg" : "mp4"}`);
-    const outputPath = path.join(os.tmpdir(), `out_${id}.webp`);
+  async execute({ sock, msg, config }) {
+    let input;
+    let output;
 
     try {
-      const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
-      const stream = await downloadContentFromMessage(target.node, target.kind);
-      const chunks = [];
-      for await (const chunk of stream) chunks.push(chunk);
-      const buffer = Buffer.concat(chunks);
+      const media = await downloadTarget(msg);
 
-      if (target.kind === "image") {
-        const webpBuf = await sharp(buffer)
-          .resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-          .webp({ quality: 80 })
-          .toBuffer();
-        fs.writeFileSync(outputPath, webpBuf);
-      } else {
-        fs.writeFileSync(inputPath, buffer);
-        await execFileAsync("ffmpeg", [
-          "-y",
-          "-i",
-          inputPath,
-          "-t",
-          "8",
+      input = tempPath("mp4", "stickers");
+      output = tempPath("webp", "stickers");
+
+      if (media.type === "image") {
+        const webpBuffer = await imageToWebp(
+          media.buffer
+        );
+
+        fs.writeFileSync(input, webpBuffer);
+
+      } else if (media.type === "video") {
+        fs.writeFileSync(input, media.buffer);
+
+        await ffmpeg([
+          "-i", input,
+          "-t", "6",
           "-vf",
-          "scale=512:512:force_original_aspect_ratio=decrease,fps=12,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
-          "-vcodec",
-          "libwebp",
-          "-loop",
-          "0",
+          "fps=12,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
           "-an",
-          outputPath,
-        ]);
+          "-c:v", "libwebp",
+          "-loop", "0",
+          "-preset", "default",
+          "-q:v", "60",
+          output
+        ], 90000);
+
+      } else {
+        throw new Error("Reply to an image or video.");
       }
 
-      const packname = process.env.BOT_NAME || config.botName || "SHAHZAD MD";
-      const author = process.env.OWNER_NAME || config.ownerName || "SHAHZAD JAKHMI";
+      const buffer = fs.existsSync(output)
+        ? fs.readFileSync(output)
+        : fs.readFileSync(input);
+
+      const sticker = await addExif(
+        buffer,
+        config.botName,
+        config.ownerName
+      );
 
       await sock.sendMessage(
-        jid,
-        {
-          sticker: fs.readFileSync(outputPath),
-          packname,
-          author,
-        },
+        msg.key.remoteJid,
+        { sticker },
         { quoted: msg }
       );
+
     } catch (err) {
-      await sock.sendMessage(jid, { text: `Sticker error: ${err.message}` }, { quoted: msg });
+      await sock.sendMessage(
+        msg.key.remoteJid,
+        { text: `Sticker Error: ${err.message}` },
+        { quoted: msg }
+      );
     } finally {
-      for (const f of [inputPath, outputPath]) {
-        if (fs.existsSync(f)) fs.unlinkSync(f);
-      }
+      cleanup(input, output);
     }
-  },
+  }
 };
