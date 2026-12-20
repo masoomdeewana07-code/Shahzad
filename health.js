@@ -2,7 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 
-const PUBLIC_DIR = path.resolve(__dirname, "public");
+const ROOT_PUBLIC_DIR = path.resolve(__dirname, "public");
+const WEB_PUBLIC_DIR = path.resolve(__dirname, "web", "public");
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SESSIONS = Math.max(1, Number(process.env.MAX_SESSIONS || 1000));
 
@@ -24,6 +25,19 @@ let boundHandlers = {};
 const phoneAttempts = new Map();
 const PHONE_WINDOW_MS = Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000);
 const PHONE_MAX_ATTEMPTS = Number(process.env.PHONE_PAIR_LIMIT || 5);
+
+function getPublicDir() {
+  if (fs.existsSync(path.join(WEB_PUBLIC_DIR, "index.html"))) {
+    return WEB_PUBLIC_DIR;
+  }
+  if (fs.existsSync(path.join(ROOT_PUBLIC_DIR, "index.html"))) {
+    return ROOT_PUBLIC_DIR;
+  }
+  if (fs.existsSync(WEB_PUBLIC_DIR)) {
+    return WEB_PUBLIC_DIR;
+  }
+  return ROOT_PUBLIC_DIR;
+}
 
 function attachSessionManager(manager, handlers = {}) {
   if (manager) boundManager = manager;
@@ -96,10 +110,11 @@ function readJsonBody(req) {
 }
 
 function serveStaticFile(req, res, pathname) {
+  const publicDir = getPublicDir();
   const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  const resolved = path.resolve(PUBLIC_DIR, relative);
+  const resolved = path.resolve(publicDir, relative);
 
-  if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== PUBLIC_DIR) {
+  if (!resolved.startsWith(publicDir + path.sep) && resolved !== publicDir) {
     return sendJson(res, 403, { ok: false, error: "Forbidden" });
   }
 
@@ -239,7 +254,7 @@ function startHealthServer(port = Number(process.env.PORT || 8080)) {
             uptime: process.uptime(),
             activeSessions: stats.activeSockets,
             maxSessions: stats.maxSessions,
-            note: "public/index.html not found"
+            note: "web/public/index.html or public/index.html not found"
           });
         }
       }
