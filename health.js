@@ -1,10 +1,16 @@
 const http = require("http");
 
-function startHealthServer(port = Number(process.env.PORT || 3000)) {
+function startHealthServer(port = Number(process.env.PORT || 8080)) {
   const server = http.createServer((req, res) => {
     if (req.url === "/health" || req.url === "/") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, bot: "SHAHZAD MD", uptime: process.uptime() }));
+      res.end(
+        JSON.stringify({
+          ok: true,
+          bot: "SHAHZAD MD",
+          uptime: process.uptime()
+        })
+      );
       return;
     }
     res.writeHead(404, { "Content-Type": "application/json" });
