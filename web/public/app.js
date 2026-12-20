@@ -1,48 +1,49 @@
-async function loadStatus() {
-  try {
-    const res = await fetch("/api/status");
-    if (!res.ok) return;
-    const data = await res.json();
-    document.getElementById("meta").textContent =
-      `Owner: ${data.ownerName} | Mode: ${data.mode} | Commands: ${data.commandsCount}`;
-    const link = document.getElementById("channelLink");
-    link.href = data.channelUrl;
-    link.textContent = data.channelName;
-  } catch (_err) {
-    // Status fetch failed; keep UI usable
-  }
-}
+const form = document.getElementById("pairForm");
+const phoneInput = document.getElementById("phone");
+const submitBtn = document.getElementById("submitBtn");
+const codeBox = document.getElementById("codeBox");
+const codeValue = document.getElementById("codeValue");
+const copyBtn = document.getElementById("copyBtn");
+const statusEl = document.getElementById("status");
 
-document.getElementById("btn").addEventListener("click", async () => {
-  const sessionId = document.getElementById("sessionId").value.trim() || "default";
-  const phoneNumber = document.getElementById("phone").value.trim();
-  const msg = document.getElementById("msg");
-  const codeEl = document.getElementById("code");
-  msg.textContent = "Requesting pairing code...";
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  statusEl.textContent = "Generating pairing code...";
+  submitBtn.disabled = true;
+  codeBox.style.display = "none";
 
   try {
-    const res = await fetch("/api/pairing", {
+    const res = await fetch("/api/pair", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, phoneNumber }),
+      body: JSON.stringify({ phone: phoneInput.value }),
     });
-    const text = await res.text();
-    let data = {};
-    try {
-      data = JSON.parse(text);
-    } catch (_parseErr) {
-      data = { error: text || "Invalid server response." };
-    }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Request failed.");
 
-    if (!res.ok || !data.ok) {
-      msg.textContent = data.error || "Failed to generate code.";
-      return;
-    }
-    codeEl.textContent = data.pairingCode;
-    msg.textContent = `Session "${data.sessionId}" ready. Link in WhatsApp Linked Devices.`;
+    codeValue.textContent = data.pairingCode;
+    codeBox.style.display = "block";
+    statusEl.textContent = "Open WhatsApp > Linked Devices > Link with phone number.";
   } catch (err) {
-    msg.textContent = err?.message || "Network error while requesting pairing code.";
+    statusEl.textContent = err.message;
+  } finally {
+    submitBtn.disabled = false;
   }
 });
 
-loadStatus();
+copyBtn.addEventListener("click", async () => {
+  const code = codeValue.textContent.trim();
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    statusEl.textContent = "Pairing code copied.";
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = code;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+    statusEl.textContent = "Pairing code copied.";
+  }
+});
