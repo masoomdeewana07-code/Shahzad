@@ -4,15 +4,37 @@ module.exports = {
   name: "menu",
   aliases: ["help"],
   category: "owner",
-  async execute({ sock, msg, chatJid, commands }) {
-    const names = [...new Set([...commands.values()].map((c) => `${config.prefix}${c.name}`))];
+
+  async execute({
+    sock,
+    msg,
+    chatJid,
+    commands
+  }) {
+    const target =
+      chatJid || msg.key.remoteJid;
+
+    const names = [
+      ...new Set(
+        [...commands.values()].map(command =>
+          `${config.prefix}${command.name}`
+        )
+      )
+    ];
+
     const text = [
-      `*${config.botName} Menu*`,
+      `*${config.botName} MENU*`,
+      `Owner: ${config.ownerName}`,
       `Prefix: ${config.prefix}`,
+      `Commands: ${names.length}`,
       "",
-      ...names.map((n) => `• ${n}`),
+      ...names.map(name => `• ${name}`)
     ].join("\n");
 
-    await sock.sendMessage(chatJid, { text }, { quoted: msg });
-  },
+    await sock.sendMessage(
+      target,
+      { text },
+      { quoted: msg }
+    );
+  }
 };
