@@ -1,88 +1,85 @@
-const { execFile } = require("child_process");
-const { promisify } = require("util");
-const fs = require("fs");
-
 const {
-  tempPath,
-  cleanup,
-  ffmpeg
-} = require("../../lib/media");
-
-const {
-  downloadTarget
-} = require("../../handlers/media");
-
-const {
-  imageToWebp,
-  addExif
-} = require("../../lib/sticker");
+  imageBufferToSticker,
+  videoBufferToSoundSticker
+} = require("../lib/sticker");
 
 module.exports = {
-  name: "sticker",
-  aliases: ["s", "st"],
-  category: "stickers",
+  name: "ssticker",
+  aliases: ["soundsticker", "ssticker", "ss"],
+  category: "sticker",
+  description: "Convert image or video (trimmed) into sticker + companion audio",
 
-  async execute({ sock, msg, config }) {
-    let input;
-    let output;
+  async execute(sock, msg, ctx) {
+    const {
+      jid,
+      media,
+      downloadMedia,
+      config
+    } = ctx;
 
-    try {
-      const media = await downloadTarget(msg);
-
-      input = tempPath("mp4", "stickers");
-      output = tempPath("webp", "stickers");
-
-      if (media.type === "image") {
-        const webpBuffer = await imageToWebp(
-          media.buffer
-        );
-
-        fs.writeFileSync(input, webpBuffer);
-
-      } else if (media.type === "video") {
-        fs.writeFileSync(input, media.buffer);
-
-        await ffmpeg([
-          "-i", input,
-          "-t", "6",
-          "-vf",
-          "fps=12,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
-          "-an",
-          "-c:v", "libwebp",
-          "-loop", "0",
-          "-preset", "default",
-          "-q:v", "60",
-          output
-        ], 90000);
-
-      } else {
-        throw new Error("Reply to an image or video.");
-      }
-
-      const buffer = fs.existsSync(output)
-        ? fs.readFileSync(output)
-        : fs.readFileSync(input);
-
-      const sticker = await addExif(
-        buffer,
-        config.botName,
-        config.ownerName
-      );
-
+    if (!media || !["image", "video"].includes(media.type)) {
       await sock.sendMessage(
-        msg.key.remoteJid,
-        { sticker },
+        jid,
+        {
+          text:
+            "Kisi *image* ya *video* ko reply karke `.ssticker` likhein.\n" +
+            "Note: 25–30s video ko sticker ke liye pehle 8s clip mein trim kiya jata hai aur audio saath bheja jata hai."
+        },
         { quoted: msg }
       );
-
-    } catch (err) {
-      await sock.sendMessage(
-        msg.key.remoteJid,
-        { text: `Sticker Error: ${err.message}` },
-        { quoted: msg }
-      );
-    } finally {
-      cleanup(input, output);
+      return;
     }
+
+    const buffer = await downloadMedia();
+    const packname = config?.botName || "SHAHZAD MD";
+    const author = config?.ownerName || "SHAHZAD JAKHMI";
+
+    if (media.type === "image") {
+      const sticker = await imageBufferToSticker(buffer, {
+        packname,
+        author
+      });
+
+      await sock.sendMessage(jid, { sticker }, { quoted: msg });
+      return;
+    }
+
+    const { stickerBuffer, soundBuffer, trimmedToSeconds } =
+      await videoBufferToSoundSticker(buffer, {
+        packname,
+        author,
+        maxDurationSec: 8,
+        soundDurationSec: 10
+      });
+
+    const stickerPayload = { sticker: stickerBuffer };
+    if (soundBuffer) {
+      // Compatible with newer Baileys builds that accept `sound` on stickers; ignored safely if unsupported
+      stickerPayload.sound = soundBuffer;
+    }
+
+    await sock.sendMessage(jid, stickerPayload, { quoted: msg });
+
+    if (soundBuffer) {
+      await sock.sendMessage(
+        jid,
+        {
+          audio: soundBuffer,
+          mimetype: "audio/ogg; codecs=opus",
+          ptt: false
+        },
+        { quoted: msg }
+      );
+    }
+
+    await sock.sendMessage(
+      jid,
+      {
+        text:
+          `Sticker ready (first ${trimmedToSeconds}s trimmed for WhatsApp limits). ` +
+          `Agar aapke WhatsApp mein native speaker-sticker ayi ho to sound saath attach hai, warna upar wali audio clip sun lein.`
+      },
+      { quoted: msg }
+    );
   }
 };
