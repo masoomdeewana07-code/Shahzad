@@ -1,7 +1,34 @@
+const fs = require("fs");
+const path = require("path");
+
+function loadStickerLib() {
+  const candidates = [
+    "../../lib/sticker",
+    "../../lib/sticker.js",
+    path.join(process.cwd(), "lib/sticker")
+  ];
+
+  for (const candidate of candidates) {
+    try {
+      if (candidate.startsWith("/") || /^[A-Za-z]:\\/.test(candidate)) {
+        if (fs.existsSync(`${candidate}.js`) || fs.existsSync(candidate)) {
+          return require(candidate);
+        }
+      } else {
+        return require(candidate);
+      }
+    } catch (_) {
+      // Try next path
+    }
+  }
+
+  return require("../../lib/sticker");
+}
+
 const {
   imageBufferToSticker,
   videoBufferToSoundSticker
-} = require("../lib/sticker");
+} = loadStickerLib();
 
 module.exports = {
   name: "ssticker",
