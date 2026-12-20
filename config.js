@@ -1,36 +1,34 @@
-
 require("dotenv").config();
 
 const parseList = (value = "") =>
-  value.split(",")
-    .map(item => item.replace(/\D/g, ""))
+  value
+    .split(",")
+    .map((item) => item.replace(/\D/g, ""))
     .filter(Boolean);
 
 const ownerNumbers = [
   ...new Set([
     ...parseList(process.env.OWNER_NUMBERS || "923067293211"),
-    ...parseList(
-      (process.env.OWNER_JID || "")
-        .split("@")[0]
-        .split(":")[0]
-    )
+    ...parseList((process.env.OWNER_JID || "").split("@")[0].split(":")[0])
   ])
 ];
 
 module.exports = {
   botName: process.env.BOT_NAME || "SHAHZAD MD",
-  ownerName: process.env.OWNER_NAME || "SHAHZAD ZAKHMI MD",
+  ownerName: process.env.OWNER_NAME || "SHAHZAD JAKHMI",
   ownerContact: process.env.OWNER_CONTACT || "03067293211",
-  botNumber: process.env.BOT_NUMBER || "",
+  botNumber: process.env.BOT_NUMBER || "923067293211",
   ownerNumbers,
 
   prefix: process.env.PREFIX || ".",
   mode: (process.env.BOT_MODE || "public").toLowerCase(),
   timezone: process.env.TIMEZONE || "Asia/Karachi",
 
-  channelName: "SHAHZAD MD",
-  channelJid: "120363431725172035@newsletter",
-  channelUrl: "https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22",
+  channelName: process.env.CHANNEL_NAME || "Shahzad Zakhmi",
+  channelJid: process.env.CHANNEL_JID || "120363412390960714@newsletter",
+  channelUrl:
+    process.env.CHANNEL_URL ||
+    "https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22",
 
   menuImageUrl:
     process.env.MENU_IMAGE_URL ||
