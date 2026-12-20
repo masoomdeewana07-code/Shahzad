@@ -1,4 +1,3 @@
-const crypto = require("crypto");
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const { z } = require("zod");
@@ -17,15 +16,15 @@ const phoneSchema = z.object({
     )
 });
 
-function createPairingRouter(sessionProvider) {
+function createPairingRouter(sessionProvider, handlers = {}) {
   const router = express.Router();
 
   const pending = new Map();
   const phoneAttempts = new Map();
 
   const PHONE_WINDOW = Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000);
-  const PHONE_MAX = 3;
-  const PAIR_TTL = 5 * 60 * 1000;
+  const PHONE_MAX = Number(process.env.PHONE_PAIR_LIMIT || 3);
+  const PAIR_TTL = Number(process.env.PAIR_TTL_MS || 5 * 60 * 1000);
 
   const pairLimiter = rateLimit({
     windowMs: PHONE_WINDOW,
@@ -39,39 +38,47 @@ function createPairingRouter(sessionProvider) {
 
   function allowPhone(phone) {
     const now = Date.now();
-    const old = (phoneAttempts.get(phone) || []).filter(
+    const recent = (phoneAttempts.get(phone) || []).filter(
       (time) => now - time < PHONE_WINDOW
     );
 
-    if (old.length >= PHONE_MAX) {
-      phoneAttempts.set(phone, old);
+    if (recent.length >= PHONE_MAX) {
+      phoneAttempts.set(phone, recent);
       return false;
     }
 
-    old.push(now);
-    phoneAttempts.set(phone, old);
+    recent.push(now);
+    phoneAttempts.set(phone, recent);
     return true;
+  }
+
+  function getProviderStats() {
+    if (typeof sessionProvider?.getStats === "function") {
+      return sessionProvider.getStats();
+    }
+    const activeSockets = sessionProvider?.sockets?.size ?? 0;
+    const maxSessions = Number(process.env.MAX_SESSIONS || 1000);
+    return { activeSockets, maxSessions };
   }
 
   const cleanupTimer = setInterval(async () => {
     const now = Date.now();
 
-    for (const [id, item] of pending) {
-      if (item.expiresAt <= now) {
-        pending.delete(id);
-        const status = sessionProvider?.getStatus?.(id);
+    for (const [sessionId, item] of pending.entries()) {
+      if (item.expiresAt > now) continue;
+      pending.delete(sessionId);
 
-        if (status?.status !== "connected") {
-          if (typeof sessionProvider?.closeSession === "function") {
-            await sessionProvider.closeSession(id, true).catch(() => {});
-          } else {
-            deleteSession(id);
-          }
-        }
+      const currentStatus = sessionProvider?.getStatus?.(sessionId);
+      if (currentStatus?.status === "connected") continue;
+
+      if (typeof sessionProvider?.closeSession === "function") {
+        await sessionProvider.closeSession(sessionId, false).catch(() => {});
+      } else {
+        deleteSession(sessionId);
       }
     }
 
-    for (const [phone, times] of phoneAttempts) {
+    for (const [phone, times] of phoneAttempts.entries()) {
       const recent = times.filter((time) => now - time < PHONE_WINDOW);
       if (recent.length) {
         phoneAttempts.set(phone, recent);
@@ -83,15 +90,18 @@ function createPairingRouter(sessionProvider) {
 
   cleanupTimer.unref?.();
 
-  router.get("/status", (req, res) => {
+  router.get("/status", (_req, res) => {
     res.set("Cache-Control", "no-store");
+    const stats = getProviderStats();
     res.json({
       ok: true,
       bot: process.env.BOT_NAME || "SHAHZAD MD",
       owner: process.env.OWNER_NAME || "SHAHZAD JAKHMI",
       mode: process.env.BOT_MODE || "public",
       channelUrl: process.env.CHANNEL_URL || "",
-      menuImageUrl: process.env.MENU_IMAGE_URL || ""
+      menuImageUrl: process.env.MENU_IMAGE_URL || "",
+      activeSessions: stats.activeSockets,
+      maxSessions: stats.maxSessions
     });
   });
 
@@ -121,32 +131,50 @@ function createPairingRouter(sessionProvider) {
       });
     }
 
-    const sessionId = `sess_${crypto.randomBytes(16).toString("hex")}`;
+    const sessionId = `user_${phone}`;
+    const alreadyExists =
+      sessionProvider.sockets?.has?.(sessionId) ||
+      sessionProvider.getStatus?.(sessionId)?.status === "connected";
 
     try {
       const pairingCode = await sessionProvider.requestPairingCode(
         sessionId,
-        phone
+        phone,
+        handlers
       );
 
-      pending.set(sessionId, {
-        expiresAt: Date.now() + PAIR_TTL
-      });
+      if (pairingCode) {
+        pending.set(sessionId, {
+          expiresAt: Date.now() + PAIR_TTL
+        });
+      } else {
+        pending.delete(sessionId);
+      }
+
+      const stats = getProviderStats();
 
       return res.status(200).json({
+        sessionId,
         pairingCode,
-        expiresInSeconds: 300
+        status: pairingCode ? "pairing_ready" : "already_linked",
+        expiresInSeconds: pairingCode ? Math.floor(PAIR_TTL / 1000) : 0,
+        activeSessions: stats.activeSockets,
+        maxSessions: stats.maxSessions
       });
     } catch (err) {
-      if (typeof sessionProvider?.closeSession === "function") {
-        await sessionProvider.closeSession(sessionId, true).catch(() => {});
-      } else {
-        deleteSession(sessionId);
+      pending.delete(sessionId);
+
+      if (!alreadyExists) {
+        if (typeof sessionProvider?.closeSession === "function") {
+          await sessionProvider.closeSession(sessionId, true).catch(() => {});
+        } else {
+          deleteSession(sessionId);
+        }
       }
 
       console.error("[PAIRING ERROR]", err?.message || err);
       return res.status(502).json({
-        error: "Could not generate pairing code. Please try again."
+        error: err?.message || "Could not generate pairing code. Please try again."
       });
     }
   });
