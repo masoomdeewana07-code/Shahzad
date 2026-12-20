@@ -1,52 +1,78 @@
 const fs = require("fs");
 const path = require("path");
+
 const config = require("./config");
 const { loadCommands } = require("./handlers/command");
 const { handleMessage } = require("./handlers/message");
 const { handleSocketError } = require("./handlers/error");
-const { SessionManager, listSessions } = require("./lib/sessionManager");
+const { SessionManager, listSessions } =
+  require("./lib/sessionManager");
 const { readMode } = require("./lib/modeStore");
 
 function ensureBaseDirs() {
-  for (const dir of [
+  [
     config.sessionDir,
     config.dbDir,
-    "./logs",
-    "./temp/downloads",
-    "./temp/audio",
-    "./temp/video",
-    "./temp/stickers",
-  ]) {
-    fs.mkdirSync(path.resolve(dir), { recursive: true });
-  }
+    config.tempDir,
+    "./logs"
+  ].forEach(dir => {
+    fs.mkdirSync(path.resolve(dir), {
+      recursive: true
+    });
+  });
 }
 
 async function startBot(sessionIds = []) {
   ensureBaseDirs();
 
-  const commands = loadCommands(path.join(__dirname, "commands"));
+  const commands = loadCommands(
+    path.join(__dirname, "commands")
+  );
+
   const manager = new SessionManager();
-  const runtime = { prefix: config.prefix, mode: readMode("public") };
+
+  const runtime = {
+    prefix: config.prefix,
+    mode: readMode(config.mode)
+  };
 
   const existing = listSessions();
-  const targets = [...new Set(["default", ...existing, ...sessionIds])];
 
-  for (const sid of targets) {
-    await manager.connectSession(sid, {
-      onMessage: async (sock, msg, activeSessionId) => {
+  const targets = [
+    ...new Set([...existing, ...sessionIds])
+  ];
+
+  for (const sessionId of targets) {
+    await manager.createSession(sessionId, {
+      onMessage: async (sock, msg, activeId) => {
         try {
-          await handleMessage(sock, msg, commands, {
-            ...runtime,
-            sessionId: activeSessionId,
-          });
+          await handleMessage(
+            sock,
+            msg,
+            commands,
+            {
+              ...runtime,
+              sessionId: activeId
+            },
+            config
+          );
         } catch (err) {
-          handleSocketError(`session:${activeSessionId}:message`, err);
+          handleSocketError(
+            `session:${activeId}`,
+            err
+          );
         }
-      },
+      }
     });
   }
 
-  return { manager, commands, runtime };
+  return {
+    manager,
+    commands,
+    runtime
+  };
 }
 
-module.exports = { startBot };
+module.exports = {
+  startBot
+};
