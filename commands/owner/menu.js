@@ -328,4 +328,20 @@ async function menuCommand(context = {}) {
   return true;
 }
 
-module.exports = menuCommand;
+async function execute(sock, msg, ctx = {}) {
+  return menuCommand({
+    ...ctx,
+    sock: sock || ctx.sock,
+    msg: msg || ctx.msg,
+    chat: ctx.chat || ctx.jid || msg?.key?.remoteJid
+  });
+}
+
+module.exports = {
+  name: "menu",
+  aliases: ["m", "help"],
+  category: "owner",
+  description: "Show full SHAHZAD MD command menu",
+  execute,
+  run: execute
+};
