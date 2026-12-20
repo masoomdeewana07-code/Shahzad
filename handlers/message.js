@@ -1,7 +1,7 @@
 const { readMode } = require("../lib/modeStore");
 const { readDB, writeDB } = require("../lib/database");
 const { extractText, getSenderJid } = require("../lib/text");
-const { isOwner } = require("../lib/auth");
+const { isOwner } = require("../lib/permissions");
 const { detectMedia, downloadTarget } = require("../lib/media");
 
 // کمانڈ کے نام کے حساب سے ڈیفالٹ ایموجیز
