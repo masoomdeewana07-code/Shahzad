@@ -1,187 +1,86 @@
+const crypto = require("crypto");
 const express = require("express");
-const rateLimit = require("express-rate-limit");
-const { z } = require("zod");
+const config = require("../../config");
+const { normalizePhone, sanitizeSessionId } = require("../../lib/sessionManager");
 
-const { deleteSession } = require("../../lib/sessionManager");
+const router = express.Router();
+const rateBuckets = new Map();
 
-const phoneSchema = z.object({
-  phone: z
-    .string()
-    .trim()
-    .regex(/^\+?[0-9][0-9\s()-]{7,19}$/, "Enter a valid WhatsApp number.")
-    .transform((value) => value.replace(/\D/g, ""))
-    .refine(
-      (value) => /^[1-9]\d{7,14}$/.test(value),
-      "Use country code with 8 to 15 digits."
-    )
-});
-
-function createPairingRouter(sessionProvider, handlers = {}) {
-  const router = express.Router();
-
-  const pending = new Map();
-  const phoneAttempts = new Map();
-
-  const PHONE_WINDOW = Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000);
-  const PHONE_MAX = Number(process.env.PHONE_PAIR_LIMIT || 3);
-  const PAIR_TTL = Number(process.env.PAIR_TTL_MS || 5 * 60 * 1000);
-
-  const pairLimiter = rateLimit({
-    windowMs: PHONE_WINDOW,
-    max: Number(process.env.RATE_LIMIT_MAX || 30),
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-      error: "Too many requests. Try again later."
-    }
-  });
-
-  function allowPhone(phone) {
-    const now = Date.now();
-    const recent = (phoneAttempts.get(phone) || []).filter(
-      (time) => now - time < PHONE_WINDOW
-    );
-
-    if (recent.length >= PHONE_MAX) {
-      phoneAttempts.set(phone, recent);
-      return false;
-    }
-
-    recent.push(now);
-    phoneAttempts.set(phone, recent);
-    return true;
-  }
-
-  function getProviderStats() {
-    if (typeof sessionProvider?.getStats === "function") {
-      return sessionProvider.getStats();
-    }
-    const activeSockets = sessionProvider?.sockets?.size ?? 0;
-    const maxSessions = Number(process.env.MAX_SESSIONS || 1000);
-    return { activeSockets, maxSessions };
-  }
-
-  const cleanupTimer = setInterval(async () => {
-    const now = Date.now();
-
-    for (const [sessionId, item] of pending.entries()) {
-      if (item.expiresAt > now) continue;
-      pending.delete(sessionId);
-
-      const currentStatus = sessionProvider?.getStatus?.(sessionId);
-      if (currentStatus?.status === "connected") continue;
-
-      if (typeof sessionProvider?.closeSession === "function") {
-        await sessionProvider.closeSession(sessionId, false).catch(() => {});
-      } else {
-        deleteSession(sessionId);
-      }
-    }
-
-    for (const [phone, times] of phoneAttempts.entries()) {
-      const recent = times.filter((time) => now - time < PHONE_WINDOW);
-      if (recent.length) {
-        phoneAttempts.set(phone, recent);
-      } else {
-        phoneAttempts.delete(phone);
-      }
-    }
-  }, 60000);
-
-  cleanupTimer.unref?.();
-
-  router.get("/status", (_req, res) => {
-    res.set("Cache-Control", "no-store");
-    const stats = getProviderStats();
-    res.json({
-      ok: true,
-      bot: process.env.BOT_NAME || "SHAHZAD MD",
-      owner: process.env.OWNER_NAME || "SHAHZAD JAKHMI",
-      mode: process.env.BOT_MODE || "public",
-      channelUrl: process.env.CHANNEL_URL || "",
-      menuImageUrl: process.env.MENU_IMAGE_URL || "",
-      activeSessions: stats.activeSockets,
-      maxSessions: stats.maxSessions
-    });
-  });
-
-  router.post("/pair", pairLimiter, async (req, res) => {
-    res.set("Cache-Control", "no-store");
-
-    const parsed = phoneSchema.safeParse(req.body || {});
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: parsed.error.issues[0]?.message || "Invalid phone number."
-      });
-    }
-
-    const phone = parsed.data.phone;
-    if (!allowPhone(phone)) {
-      return res.status(429).json({
-        error: "This number has reached its pairing limit."
-      });
-    }
-
-    if (
-      !sessionProvider ||
-      typeof sessionProvider.requestPairingCode !== "function"
-    ) {
-      return res.status(503).json({
-        error: "Pairing service unavailable."
-      });
-    }
-
-    const sessionId = `user_${phone}`;
-    const alreadyExists =
-      sessionProvider.sockets?.has?.(sessionId) ||
-      sessionProvider.getStatus?.(sessionId)?.status === "connected";
-
-    try {
-      const pairingCode = await sessionProvider.requestPairingCode(
-        sessionId,
-        phone,
-        handlers
-      );
-
-      if (pairingCode) {
-        pending.set(sessionId, {
-          expiresAt: Date.now() + PAIR_TTL
-        });
-      } else {
-        pending.delete(sessionId);
-      }
-
-      const stats = getProviderStats();
-
-      return res.status(200).json({
-        sessionId,
-        pairingCode,
-        status: pairingCode ? "pairing_ready" : "already_linked",
-        expiresInSeconds: pairingCode ? Math.floor(PAIR_TTL / 1000) : 0,
-        activeSessions: stats.activeSockets,
-        maxSessions: stats.maxSessions
-      });
-    } catch (err) {
-      pending.delete(sessionId);
-
-      if (!alreadyExists) {
-        if (typeof sessionProvider?.closeSession === "function") {
-          await sessionProvider.closeSession(sessionId, true).catch(() => {});
-        } else {
-          deleteSession(sessionId);
-        }
-      }
-
-      console.error("[PAIRING ERROR]", err?.message || err);
-      return res.status(502).json({
-        error: err?.message || "Could not generate pairing code. Please try again."
-      });
-    }
-  });
-
-  return router;
+function makeOpaqueSessionId(phone) {
+  const secret = config.sessionIdSecret || process.env.RAILWAY_PROJECT_ID || "shahzad-md-fallback";
+  const digest = crypto.createHmac("sha256", secret).update(phone).digest("hex").slice(0, 16);
+  return sanitizeSessionId(`u_${digest}`);
 }
 
-module.exports = {
-  createPairingRouter
-};
+function checkRateLimit(key) {
+  const now = Date.now();
+  const windowMs = config.rateLimitWindowMs || 60000;
+  const maxReq = config.phonePairLimit || 3;
+  const hits = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
+  if (hits.length >= maxReq) return false;
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  return true;
+}
+
+router.post("/", async (req, res) => {
+  const sm = req.botState?.sessionManager;
+  const ready = Boolean(req.botState?.runtime?.ready && sm && typeof sm.requestPairingCode === "function");
+
+  if (!ready) {
+    return res.status(503).json({
+      ok: false,
+      error: "Pairing service is still starting up. Please try again in a few seconds."
+    });
+  }
+
+  const phone = normalizePhone(req.body?.phone || "");
+  if (!/^\d{10,15}$/.test(phone)) {
+    return res.status(400).json({ ok: false, error: "Invalid WhatsApp number format." });
+  }
+
+  if (!checkRateLimit(`${req.ip}:${phone}`)) {
+    return res.status(429).json({ ok: false, error: "Too many pairing attempts. Try again shortly." });
+  }
+
+  const sessionId = makeOpaqueSessionId(phone);
+
+  try {
+    if (typeof sm.createSocket === "function") {
+      await sm.createSocket(sessionId, req.botState.handlers || {});
+    }
+    const code = await sm.requestPairingCode(sessionId, phone);
+    return res.status(200).json({
+      ok: true,
+      sessionId,
+      code,
+      expiresInSeconds: config.pairingCodeTtlSeconds || 120
+    });
+  } catch (err) {
+    if (typeof sm.closeSession === "function") {
+      await sm.closeSession(sessionId, { removeAuth: false }).catch(() => {});
+    }
+    return res.status(500).json({ ok: false, error: err?.message || "Failed to generate pairing code." });
+  }
+});
+
+router.get("/status/:sessionId", (req, res) => {
+  const sm = req.botState?.sessionManager;
+  const sid = sanitizeSessionId(req.params.sessionId || "");
+  if (!sm || !sid) return res.status(404).json({ ok: false, error: "Session not found." });
+
+  const status = typeof sm.getStatus === "function" ? sm.getStatus(sid) : { exists: false };
+  return res.status(200).json({ ok: true, sessionId: sid, status });
+});
+
+router.delete("/:sessionId", async (req, res) => {
+  const sm = req.botState?.sessionManager;
+  const sid = sanitizeSessionId(req.params.sessionId || "");
+  if (!sm || typeof sm.closeSession !== "function") {
+    return res.status(503).json({ ok: false, error: "Session manager unavailable." });
+  }
+  await sm.closeSession(sid, { removeAuth: true });
+  return res.status(200).json({ ok: true, sessionId: sid, closed: true });
+});
+
+module.exports = router;
