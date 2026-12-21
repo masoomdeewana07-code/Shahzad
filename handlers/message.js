@@ -32,32 +32,75 @@ try {
   mediaHelper = null;
 }
 
-// A-Z Command Emojis & Aliases Map
+const DEFAULT_PREFIXES = [".", "!", "/", "#"];
+const SEEN_MSG_TTL_MS = 15000;
+const seenMessages = new Map();
+const cooldownMap = new Map();
+
+// A-Z Command Emojis Map (Old + Group/Ban/Add/Tech Suite)
 const DEFAULT_COMMAND_EMOJIS = {
   aconv: "🎧",
+  add: "➕",
+  addqueue: "📥",
   admin: "👑",
+  admins: "🛡️",
   alive: "✅",
+  antilink: "🛡️",
+  apicheck: "🌐",
   as: "🔊",
   audio: "🎵",
+  audiocheck: "🔊",
   audioconvert: "🎧",
   audiosticker: "🎧",
+  autoadd: "🔁",
   autoreact: "😎",
+  ban: "⛔",
+  bangroup: "🚫",
+  bannedgroups: "🚫",
+  banlist: "📋",
+  bigbroadcast: "📢",
   calc: "🧮",
+  checkban: "🔍",
+  clearaddqueue: "🧹",
+  clearbans: "🧹",
+  clearmembers: "🧹",
+  close: "🔒",
+  cmdlist: "🧩",
   coin: "🪙",
   creator: "👑",
+  ctrl: "🎛️",
+  demote: "⬇️",
   dice: "🎲",
   dp: "🖼️",
+  envcheck: "🔐",
   fb: "📘",
+  ffmpegcheck: "🎬",
   film: "🎥",
+  gban: "🌐",
+  gbanlist: "🌐",
+  gc: "🧹",
+  ghostkick: "👻",
+  glink: "🔗",
+  groupban: "🚫",
+  groupunban: "✅",
   help: "📜",
+  hidetag: "🙈",
   ig: "📸",
   img: "🖼️",
   insta: "📸",
+  k: "👢",
+  kick: "👢",
+  kickall: "💥",
+  kickbots: "🤖",
+  kicknonadmins: "🧹",
+  kickwarn: "⚠️",
   list: "📜",
+  listall: "📋",
   lo: "❤️",
   love: "❤️",
   m: "📜",
   me: "🎙️",
+  mentionall: "📢",
   menu: "📜",
   mode: "⚙️",
   movie: "🎥",
@@ -71,8 +114,15 @@ const DEFAULT_COMMAND_EMOJIS = {
   playaudio: "🎵",
   playvideo: "🎬",
   private: "🔒",
+  promote: "⬆️",
   public: "🌍",
   react: "😎",
+  remove: "👢",
+  repair: "🔧",
+  report: "🚨",
+  revoke: "♻️",
+  rk: "👢",
+  runadd: "🚀",
   rvo: "🔓",
   rx: "😎",
   s: "🎨",
@@ -87,17 +137,29 @@ const DEFAULT_COMMAND_EMOJIS = {
   sticker: "🎨",
   stickervideo: "🎞️",
   sv: "🎞️",
+  sysinfo: "🖥️",
+  tagadmins: "🛡️",
+  tagall: "📢",
+  tagallnum: "📢",
+  taglines: "📢",
   time: "🕒",
   tiktok: "🎵",
   toaudio: "🎧",
   tomp3: "🎧",
   tt: "🎵",
   tts: "🗣️",
+  unban: "✅",
+  unglobalban: "✅",
+  ungroup: "✅",
+  unwarn: "✅",
   video: "🎬",
   videoaudio: "🎧",
   viewonce: "🔓",
   voice: "🎙️",
   vv: "🔓",
+  warn: "⚠️",
+  warns: "⚠️",
+  wipegroup: "💥",
   yt: "▶️",
   ytmp4: "🎬",
   yts: "🔎",
@@ -143,8 +205,62 @@ const COMMAND_ALIAS_MAP = {
   dp: "photo",
   botmode: "mode",
   autoreact: "react",
-  rx: "react"
+  rx: "react",
+  remove: "k",
+  rk: "k",
+  wipegroup: "kickall",
+  clearmembers: "kickall",
+  tagallnum: "tagall",
+  taglines: "tagall",
+  listall: "tagall",
+  mentionall: "tagall",
+  tagadmins: "admins",
+  globalban: "gban",
+  groupban: "bangroup",
+  groupunban: "ungroup",
+  speed: "ping"
 };
+
+const MODE_BYPASS_COMMANDS = new Set([
+  "mode",
+  "public",
+  "private",
+  "ctrl",
+  "repair",
+  "envcheck",
+  "apicheck",
+  "ffmpegcheck",
+  "audiocheck",
+  "cmdlist",
+  "sysinfo",
+  "status",
+  "ping",
+  "gc"
+]);
+
+function normalizeId(jid = "") {
+  return String(jid || "").split(":")[0].split("@")[0].trim();
+}
+
+function cleanupSeenMessages(now = Date.now()) {
+  if (seenMessages.size < 200) return;
+  for (const [id, ts] of seenMessages.entries()) {
+    if (now - ts > SEEN_MSG_TTL_MS) seenMessages.delete(id);
+  }
+}
+
+function isDuplicateMessage(msg) {
+  const id = msg?.key?.id;
+  const chat = msg?.key?.remoteJid;
+  if (!id || !chat) return false;
+  const now = Date.now();
+  cleanupSeenMessages(now);
+  const key = `${chat}:${id}`;
+  const prev = seenMessages.get(key);
+  if (prev && now - prev < SEEN_MSG_TTL_MS) return true;
+  seenMessages.set(key, now);
+  return false;
+}
 
 function readSettingsDb() {
   if (typeof database.readJson === "function") {
@@ -182,7 +298,8 @@ function readCurrentMode(fallbackMode) {
 
 function extractMessageText(msg) {
   if (textLib && typeof textLib.extractText === "function") {
-    return String(textLib.extractText(msg) || "");
+    const t = textLib.extractText(msg);
+    if (t) return String(t);
   }
   const m = msg?.message || {};
   return String(
@@ -190,13 +307,18 @@ function extractMessageText(msg) {
       m.extendedTextMessage?.text ||
       m.imageMessage?.caption ||
       m.videoMessage?.caption ||
+      m.documentMessage?.caption ||
+      m.buttonsResponseMessage?.selectedButtonId ||
+      m.listResponseMessage?.singleSelectReply?.selectedRowId ||
+      m.templateButtonReplyMessage?.selectedId ||
       ""
   );
 }
 
 function extractSenderJid(msg, sock) {
   if (textLib && typeof textLib.getSenderJid === "function") {
-    return textLib.getSenderJid(msg, sock);
+    const s = textLib.getSenderJid(msg, sock);
+    if (s) return s;
   }
   if (msg?.key?.fromMe && sock?.user?.id) {
     return sock.user.id;
@@ -207,33 +329,44 @@ function extractSenderJid(msg, sock) {
 
 function checkOwner(msg, senderJid, sock, cfg) {
   if (msg?.key?.fromMe) return true;
+  const botNum = normalizeId(sock?.user?.id || sock?.user?.lid || "");
+  const senderNum = normalizeId(senderJid);
+  if (botNum && senderNum && botNum === senderNum) return true;
+
   try {
-    return Boolean(isOwner(senderJid, sock));
-  } catch (_) {
-    try {
-      return Boolean(isOwner(senderJid, cfg, sock));
-    } catch {
-      return false;
-    }
+    if (isOwner(senderJid, sock)) return true;
+  } catch (_) {}
+  try {
+    if (isOwner(senderJid, cfg, sock)) return true;
+  } catch (_) {}
+  return false;
+}
+
+function matchPrefix(text, primaryPrefix) {
+  const prefixes = [...new Set([primaryPrefix, ...DEFAULT_PREFIXES].filter(Boolean))];
+  for (const p of prefixes) {
+    if (text.startsWith(p)) return p;
   }
+  return null;
 }
 
 function normalizeCommandAndArgs(withoutPrefix) {
-  if (/^sound\s+sticker\b/i.test(withoutPrefix)) {
-    const rest = withoutPrefix.replace(/^sound\s+sticker\b/i, "").trim();
-    return { cmdName: "ssticker", args: rest ? rest.split(/\s+/) : [] };
-  }
-  if (/^audio\s+sticker\b/i.test(withoutPrefix)) {
-    const rest = withoutPrefix.replace(/^audio\s+sticker\b/i, "").trim();
-    return { cmdName: "ssticker", args: rest ? rest.split(/\s+/) : [] };
-  }
-  if (/^play\s+video\s+song\b/i.test(withoutPrefix)) {
-    const rest = withoutPrefix.replace(/^play\s+video\s+song\b/i, "").trim();
-    return { cmdName: "video", args: rest ? rest.split(/\s+/) : [] };
-  }
-  if (/^play\s+audio\s+song\b/i.test(withoutPrefix)) {
-    const rest = withoutPrefix.replace(/^play\s+audio\s+song\b/i, "").trim();
-    return { cmdName: "play", args: rest ? rest.split(/\s+/) : [] };
+  const rules = [
+    [/^sound\s+sticker\b/i, "ssticker"],
+    [/^audio\s+sticker\b/i, "ssticker"],
+    [/^play\s+video\s+song\b/i, "video"],
+    [/^play\s+audio\s+song\b/i, "play"],
+    [/^kick\s+all\b/i, "kickall"],
+    [/^tag\s+all\b/i, "tagall"],
+    [/^ban\s+group\b/i, "bangroup"],
+    [/^global\s+ban\b/i, "gban"]
+  ];
+
+  for (const [regex, mappedCmd] of rules) {
+    if (regex.test(withoutPrefix)) {
+      const rest = withoutPrefix.replace(regex, "").trim();
+      return { cmdName: mappedCmd, args: rest ? rest.split(/\s+/) : [] };
+    }
   }
 
   const [rawName, ...args] = withoutPrefix.split(/\s+/);
@@ -250,6 +383,9 @@ function resolveCommand(commands, cmdName) {
     if (typeof commands.resolve === "function") {
       const hit = commands.resolve(key);
       if (hit) return hit;
+    }
+    if (commands.lookup instanceof Map && commands.lookup.has(key)) {
+      return commands.lookup.get(key);
     }
     if (commands.commands instanceof Map) {
       if (commands.commands.has(key)) return commands.commands.get(key);
@@ -306,11 +442,22 @@ function pickCommandEmoji(cmdName, command, reactCfg) {
   if (category.includes("sticker")) return "🎨";
   if (category.includes("media") || category.includes("video")) return "🎬";
   if (category.includes("music") || category.includes("audio")) return "🎵";
-  if (category.includes("social")) return "🔎";
+  if (category.includes("social") || category.includes("tech")) return "🩺";
   if (category.includes("owner")) return "👑";
   if (category.includes("group")) return "👥";
 
   return reactCfg.emoji || "⚡";
+}
+
+function checkCooldown(command, cmdName, senderJid, jid) {
+  const cdMs = Number(command?.cooldownMs || 0);
+  if (!cdMs || cdMs <= 0) return false;
+  const key = `${cmdName}:${normalizeId(senderJid) || jid}`;
+  const now = Date.now();
+  const until = cooldownMap.get(key) || 0;
+  if (now < until) return true;
+  cooldownMap.set(key, now + cdMs);
+  return false;
 }
 
 async function runCommandSafely(command, cmdName, prefix, sock, msg, ctx) {
@@ -335,6 +482,7 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
 
   const jid = msg.key?.remoteJid;
   if (!jid || jid === "status@broadcast") return;
+  if (isDuplicateMessage(msg)) return;
 
   const isFromMe = Boolean(msg.key?.fromMe);
   const senderJid = extractSenderJid(msg, sock);
@@ -344,10 +492,11 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
   if (runtime) runtime.mode = currentMode;
 
   const sessionId = runtime?.sessionId || "default";
-  const prefix = runtime?.prefix || modeStore.getPrefix?.() || cfg.prefix || ".";
+  const primaryPrefix = runtime?.prefix || modeStore.getPrefix?.() || cfg.prefix || ".";
   const text = extractMessageText(msg).trim();
 
-  if (!text.startsWith(prefix)) return;
+  const prefix = matchPrefix(text, primaryPrefix);
+  if (!prefix) return;
 
   const withoutPrefix = text.slice(prefix.length).trim();
   if (!withoutPrefix) return;
@@ -360,13 +509,21 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
 
   if (command.ownerOnly && !owner) return;
 
-  const isModeCmd = ["mode", "public", "private", "ctrl", "repair"].includes(cmdName);
-  if (!isModeCmd && botControl && typeof botControl.isCommandAllowed === "function") {
-    const gate = botControl.isCommandAllowed(cmdName, owner);
-    if (!gate.allowed) return;
-  } else if (currentMode === "private" && !owner && !isModeCmd) {
+  const isGroup = jid.endsWith("@g.us");
+  if (command.groupOnly && !isGroup) {
+    await sock.sendMessage(jid, { text: "یہ کمانڈ صرف گروپ میں کام کرتی ہے۔" }, { quoted: msg }).catch(() => {});
     return;
   }
+
+  const isBypassCmd = MODE_BYPASS_COMMANDS.has(cmdName);
+  if (!isBypassCmd && botControl && typeof botControl.isCommandAllowed === "function") {
+    const gate = botControl.isCommandAllowed(cmdName, owner);
+    if (!gate.allowed) return;
+  } else if (currentMode === "private" && !owner && !isBypassCmd) {
+    return;
+  }
+
+  if (!owner && checkCooldown(command, cmdName, senderJid, jid)) return;
 
   const reactCfg = getReactSettings(sessionId);
   if (reactCfg.enabled) {
@@ -387,6 +544,7 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     msg,
     jid,
     chatJid: jid,
+    isGroup,
     sender: senderJid,
     senderJid,
     isOwner: owner,
@@ -395,6 +553,7 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     mode: currentMode,
     sessionId,
     commandName: cmdName,
+    command: cmdName,
     rawText: text,
     text,
     args,
