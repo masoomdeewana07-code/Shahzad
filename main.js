@@ -18,12 +18,6 @@ const messageHandlerMod =
   safeRequire("./handler") ||
   safeRequire("./lib/commandHandler");
 
-const groupGuardMod = safeRequire("./lib/groupGuard");
-
-function normalizeId(jid = "") {
-  return String(jid || "").split(":")[0].split("@")[0].trim();
-}
-
 function loadCommandsFallback(commandsDir) {
   const map = new Map();
   if (!fs.existsSync(commandsDir)) return map;
@@ -93,44 +87,6 @@ async function dispatchIncomingMessage(sock, msg, commands, runtimeCtx, cfg) {
   return false;
 }
 
-async function handleGroupParticipantsGuard(sessionId, sock, update) {
-  if (!groupGuardMod || !update?.id) return;
-  const jid = update.id;
-  if (!jid.endsWith("@g.us")) return;
-
-  let store = null;
-  try {
-    store = typeof groupGuardMod.loadStore === "function" ? groupGuardMod.loadStore() : null;
-  } catch (_) {
-    store = null;
-  }
-  if (!store) return;
-
-  const bannedGroups = Array.isArray(store.bannedGroups) ? store.bannedGroups : [];
-  if (bannedGroups.includes(jid)) {
-    await sock.groupLeave(jid).catch(() => {});
-    return;
-  }
-
-  if (update.action !== "add") return;
-
-  const globalBans = Array.isArray(store.globalBans) ? store.globalBans : [];
-  const groupBans = Array.isArray(store.groupBans?.[jid]) ? store.groupBans[jid] : [];
-  const blockedSet = new Set([...globalBans, ...groupBans].map(normalizeId).filter(Boolean));
-  if (!blockedSet.size) return;
-
-  const botNum = normalizeId(sock?.user?.id || sock?.user?.lid || "");
-  for (const participant of update.participants || []) {
-    const pNum = normalizeId(participant);
-    if (!pNum || pNum === botNum) continue;
-    if (blockedSet.has(pNum)) {
-      const targetJid = String(participant).includes("@") ? participant : `${pNum}@s.whatsapp.net`;
-      await sock.groupParticipantsUpdate(jid, [targetJid], "remove").catch(() => {});
-      console.log(`[GUARD] Auto-kicked banned user ${targetJid} in ${jid} (${sessionId})`);
-    }
-  }
-}
-
 function ensureBaseDirs(cfg = config) {
   const dirs = {
     sessionsDir: cfg.sessionsDir || path.resolve(__dirname, "session"),
@@ -192,13 +148,6 @@ async function startBot(options = {}) {
         console.log(`[BOT] Session logged out: ${sessionId}`);
         if (typeof sessionManager.closeSession === "function") {
           await sessionManager.closeSession(sessionId, true).catch(() => {});
-        }
-      },
-      onGroupParticipantsUpdate: async (sessionId, sock, update) => {
-        try {
-          await handleGroupParticipantsGuard(sessionId, sock, update);
-        } catch (err) {
-          console.error(`[GUARD ERROR] ${sessionId}:`, err?.message || err);
         }
       },
       onMessages: async (sessionId, sock, payload) => {
