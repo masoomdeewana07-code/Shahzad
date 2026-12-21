@@ -3,9 +3,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
-const {
-  downloadContentFromMessage
-} = require("@whiskeysockets/baileys");
+const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 
 let ffmpegPath = "ffmpeg";
 
@@ -13,31 +11,28 @@ try {
   ffmpegPath = require("ffmpeg-static") || "ffmpeg";
 } catch {}
 
-function runFfmpeg(args) {
+function run(command, args) {
   return new Promise((resolve, reject) => {
-    const process = spawn(ffmpegPath, args);
+    const p = spawn(command, args);
     let error = "";
 
-    process.stderr.on("data", data => {
-      error += data.toString();
+    p.stderr.on("data", d => {
+      error += d.toString();
     });
 
-    process.on("error", reject);
-
-    process.on("close", code => {
+    p.on("error", reject);
+    p.on("close", code => {
       if (code === 0) resolve();
-      else reject(new Error(error.slice(-1500) || `FFmpeg error ${code}`));
+      else reject(new Error(error.slice(-1200) || "FFmpeg failed"));
     });
   });
 }
 
-async function downloadBuffer(node, type) {
-  const stream = await downloadContentFromMessage(node, type);
+async function getBuffer(message, type) {
+  const stream = await downloadContentFromMessage(message, type);
   const chunks = [];
 
-  for await (const chunk of stream) {
-    chunks.push(chunk);
-  }
+  for await (const chunk of stream) chunks.push(chunk);
 
   return Buffer.concat(chunks);
 }
@@ -46,7 +41,7 @@ module.exports = {
   name: "ssticker",
   aliases: ["soundsticker", "sclip"],
   category: "stickers",
-  description: "Create compressed 25-second audio clip",
+  description: "Convert a video into an animated WebP sticker",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -55,84 +50,65 @@ module.exports = {
     const quoted =
       msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
 
-    const audio = quoted?.audioMessage;
     const video = quoted?.videoMessage;
-    const target = audio || video;
 
-    if (!target) {
-      await sock.sendMessage(
+    if (!video) {
+      return sock.sendMessage(
         jid,
         {
-          text:
-            "🔊 کسی آڈیو یا ویڈیو پر ریپلائی کرکے لکھیں:\n" +
-            "`.ssticker`"
+          text: "🎬 ویڈیو پر ریپلائی کرکے `.ssticker` لکھیں۔"
         },
         { quoted: msg }
       );
-      return;
     }
 
     const id = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const input = path.join(os.tmpdir(), `shahzad_${id}.input`);
-    const output = path.join(os.tmpdir(), `shahzad_${id}.ogg`);
+    const input = path.join(os.tmpdir(), `sticker_${id}.mp4`);
+    const output = path.join(os.tmpdir(), `sticker_${id}.webp`);
 
     try {
       await sock.sendMessage(
         jid,
-        { text: "🔊 آڈیو تیار ہو رہی ہے، انتظار کریں..." },
+        { text: "🎞️ Animated Sticker بنایا جا رہا ہے..." },
         { quoted: msg }
       );
 
-      const buffer = await downloadBuffer(
-        target,
-        audio ? "audio" : "video"
-      );
+      const buffer = await getBuffer(video, "video");
 
-      if (!buffer.length) {
-        throw new Error("اصل میڈیا فائل خالی ہے۔");
-      }
+      if (!buffer.length) throw new Error("Video is empty.");
 
       fs.writeFileSync(input, buffer);
 
-      await runFfmpeg([
+      await run(ffmpegPath, [
         "-y",
         "-i", input,
-        "-vn",
         "-t", "25",
-        "-ac", "1",
-        "-ar", "24000",
-        "-c:a", "libopus",
-        "-b:a", "32k",
-        "-vbr", "on",
-        "-application", "audio",
-        "-compression_level", "10",
-        "-f", "ogg",
+        "-an",
+        "-vf",
+        "fps=12,scale=320:320:force_original_aspect_ratio=decrease:flags=lanczos,pad=320:320:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=yuva420p",
+        "-loop", "0",
+        "-c:v", "libwebp",
+        "-quality", "55",
+        "-compression_level", "6",
+        "-preset", "picture",
+        "-vsync", "0",
         output
       ]);
 
-      const result = fs.readFileSync(output);
+      const sticker = fs.readFileSync(output);
 
-      if (!result.length) {
-        throw new Error("آڈیو تیار نہیں ہوئی۔");
+      if (!sticker.length) throw new Error("Sticker file is empty.");
+
+      if (sticker.length > 1024 * 1024) {
+        throw new Error("Sticker 1 MB سے بڑا ہے۔ مزید compression درکار ہے۔");
       }
 
-      const sizeMB = (result.length / (1024 * 1024)).toFixed(2);
-
       await sock.sendMessage(
         jid,
         {
-          audio: result,
-          mimetype: "audio/ogg; codecs=opus",
-          ptt: false,
-          fileName: "SHAHZAD-ZAKHMI-007.ogg"
-        },
-        { quoted: msg }
-      );
-
-      await sock.sendMessage(
-        jid,
-        {
-          text: `✅ آڈیو تیار ہوگئی!\n⏱️ زیادہ سے زیادہ دورانیہ: 25 سیکنڈ\n📦 فائل سائز: ${sizeMB} MB\n🎵 فارمیٹ: Opus`
+          sticker,
+          mimetype: "image/webp",
+          isAnimated: true
         },
         { quoted: msg }
       );
@@ -142,9 +118,7 @@ module.exports = {
 
       await sock.sendMessage(
         jid,
-        {
-          text: `❌ آڈیو تیار نہیں ہوسکی:\n${err.message}`
-        },
+        { text: `❌ اسٹیکر نہیں بن سکا:\n${err.message}` },
         { quoted: msg }
       );
 
