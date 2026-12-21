@@ -1,19 +1,13 @@
 const fs = require("fs");
 const path = require("path");
+const config = require("../../config");
 
-function loadConfig() {
-  const candidates = ["../../config", "../config", "../../config.js", "../config.js"];
-  for (const candidate of candidates) {
-    try {
-      return require(candidate);
-    } catch (_) {
-      // Try next path
-    }
-  }
-  return {};
+let modeStore = null;
+try {
+  modeStore = require("../../lib/modeStore");
+} catch (_) {
+  modeStore = null;
 }
-
-const config = loadConfig();
 
 // ==========================================
 // SHAHZAD MD — PROFESSIONAL FULL MENU
@@ -159,7 +153,7 @@ function getUptime() {
 }
 
 function getTime() {
-  const tz = config.timezone || config.TIMEZONE || "Asia/Karachi";
+  const tz = config.timezone || process.env.TIMEZONE || "Asia/Karachi";
   try {
     return new Intl.DateTimeFormat("en-PK", {
       timeZone: tz,
@@ -177,19 +171,30 @@ function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function buildHeader(context = {}) {
-  const prefix = context.prefix || config.prefix || config.PREFIX || process.env.PREFIX || ".";
-  const mode = String(
-    context.mode ||
-    context.settings?.bot_mode ||
-    config.mode ||
-    config.DEFAULT_MODE ||
-    process.env.DEFAULT_MODE ||
-    "PUBLIC"
-  ).toUpperCase();
+function resolvePrefix(context = {}) {
+  if (context.prefix) return String(context.prefix);
+  if (modeStore && typeof modeStore.getPrefix === "function") {
+    return String(modeStore.getPrefix());
+  }
+  return String(config.prefix || process.env.PREFIX || ".");
+}
 
-  const botName = config.botName || config.BOT_NAME || process.env.BOT_NAME || "SHAHZAD MD";
-  const ownerName = config.ownerName || config.OWNER_NAME || process.env.OWNER_NAME || "SHAHZAD JAKHMI";
+function resolveMode(context = {}) {
+  if (context.mode) return String(context.mode).toUpperCase();
+  if (context.settings?.bot_mode) return String(context.settings.bot_mode).toUpperCase();
+  if (modeStore && typeof modeStore.getMode === "function") {
+    return String(modeStore.getMode()).toUpperCase();
+  }
+  return String(config.botMode || process.env.BOT_MODE || "PUBLIC").toUpperCase();
+}
+
+function buildHeader(context = {}, registryCount = null) {
+  const prefix = resolvePrefix(context);
+  const mode = resolveMode(context);
+  const botName = config.botName || process.env.BOT_NAME || "SHAHZAD MD";
+  const ownerName = config.ownerName || process.env.OWNER_NAME || "SHAHZAD ZAKHMI";
+  const ownerContact = config.ownerContact || process.env.OWNER_CONTACT || "03067293211";
+  const totalLabel = typeof registryCount === "number" ? registryCount : TOTAL_COMMANDS;
 
   return [
     "╭━━━〔 ✨ SHAHZAD MD ✨ 〕━━━╮",
@@ -198,11 +203,12 @@ function buildHeader(context = {}) {
     "┃",
     `┃  🤖 BOT: ${botName}`,
     `┃  👑 OWNER: ${ownerName}`,
+    `┃  📞 CONTACT: ${ownerContact}`,
     `┃  ⚙️ MODE: ${mode}`,
     `┃  🔰 PREFIX: ${prefix}`,
     `┃  ⏱️ UPTIME: ${getUptime()}`,
     `┃  🕒 TIME: ${getTime()}`,
-    `┃  📚 MENU ENTRIES: ${TOTAL_COMMANDS}`,
+    `┃  📚 MENU ENTRIES: ${totalLabel}`,
     "┃",
     "╰━━━━━━━━━━━━━━━━━━━━━━╯",
     "",
@@ -213,7 +219,7 @@ function buildHeader(context = {}) {
 }
 
 function buildCommandList(context = {}) {
-  const prefix = context.prefix || config.prefix || config.PREFIX || process.env.PREFIX || ".";
+  const prefix = resolvePrefix(context);
   const prefixRegex = new RegExp(`^${escapeRegExp(prefix)}`);
 
   const sections = MENU_GROUPS.map((group) => {
@@ -232,7 +238,8 @@ function buildCommandList(context = {}) {
     ].join("\n");
   });
 
-  const channelUrl = config.channelUrl || config.CHANNEL_URL || process.env.CHANNEL_URL || "";
+  const channelName = config.channelName || process.env.CHANNEL_NAME || "Shahzad Zakhmi";
+  const channelUrl = config.channelUrl || process.env.CHANNEL_URL || "";
 
   return [
     "✨ SHAHZAD MD — COMPLETE MENU ✨",
@@ -240,18 +247,19 @@ function buildCommandList(context = {}) {
     ...sections,
     "",
     "╭━━━〔 📢 OFFICIAL CHANNEL 〕━━━╮",
+    `┃  ${channelName}`,
     channelUrl
       ? `┃  ${channelUrl}`
       : "┃  Official channel link not configured",
     "╰━━━━━━━━━━━━━━━━━━━━━━╯",
     "",
-    `👑 ${config.ownerName || config.OWNER_NAME || process.env.OWNER_NAME || "SHAHZAD JAKHMI"}`,
+    `👑 ${config.ownerName || process.env.OWNER_NAME || "SHAHZAD ZAKHMI"}`,
     "✨ THANK YOU FOR USING SHAHZAD MD ✨"
   ].join("\n\n");
 }
 
 async function sendTextSafe(sock, chat, reply, msg, text) {
-  if (sock && chat) {
+  if (sock && chat && typeof sock.sendMessage === "function") {
     await sock.sendMessage(chat, { text }, msg ? { quoted: msg } : undefined);
     return;
   }
@@ -268,17 +276,17 @@ function resolveMenuImage() {
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
-async function menuCommand(context = {}) {
+async function menuCommand(context = {}, registry = null) {
   const sock = context.sock;
-  const chat = context.chat || context.jid;
+  const chat = context.chat || context.jid || context.chatJid;
   const reply = context.reply;
   const msg = context.msg;
 
-  const header = buildHeader(context);
+  const header = buildHeader(context, registry?.count);
   const commandList = buildCommandList(context);
   const localImage = resolveMenuImage();
 
-  if (sock && chat) {
+  if (sock && chat && typeof sock.sendMessage === "function") {
     let sentImage = false;
 
     if (localImage) {
@@ -325,16 +333,25 @@ async function menuCommand(context = {}) {
   const hiddenMenu = `${readMore}\n\n${commandList}`;
 
   await sendTextSafe(sock, chat, reply, msg, hiddenMenu);
-  return true;
+  return `${header}\n\n${commandList}`;
 }
 
-async function execute(sock, msg, ctx = {}) {
-  return menuCommand({
-    ...ctx,
-    sock: sock || ctx.sock,
-    msg: msg || ctx.msg,
-    chat: ctx.chat || ctx.jid || msg?.key?.remoteJid
-  });
+async function execute(arg1, arg2, arg3) {
+  if (arg1 && typeof arg1 === "object" && (arg1.reply || arg1.chatJid || arg1.sock)) {
+    return menuCommand(arg1, arg2 || null);
+  }
+  const sock = arg1;
+  const msg = arg2;
+  const ctx = arg3 || {};
+  return menuCommand(
+    {
+      ...ctx,
+      sock: sock || ctx.sock,
+      msg: msg || ctx.msg,
+      chat: ctx.chat || ctx.jid || ctx.chatJid || msg?.key?.remoteJid
+    },
+    ctx.registry || null
+  );
 }
 
 module.exports = {
@@ -342,6 +359,8 @@ module.exports = {
   aliases: ["m", "help"],
   category: "owner",
   description: "Show full SHAHZAD MD command menu",
+  buildHeader,
+  buildCommandList,
   execute,
   run: execute
 };
