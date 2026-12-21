@@ -37,6 +37,9 @@ const DEFAULT_COMMAND_EMOJIS = {
   video: "🎬",
   photo: "🖼️",
   img: "🖼️",
+  dp: "🖼️",
+  vv: "🔓",
+  viewonce: "🔓",
   yts: "🔎",
   ytsearch: "🔎",
   searchyt: "🔎",
@@ -54,7 +57,11 @@ const DEFAULT_COMMAND_EMOJIS = {
   private: "🔒",
   react: "😎",
   autoreact: "😎",
-  rx: "😎"
+  rx: "😎",
+  calc: "🧮",
+  coin: "🪙",
+  dice: "🎲",
+  time: "🕒"
 };
 
 function readSettingsDb() {
@@ -105,15 +112,23 @@ function extractSenderJid(msg, sock) {
   if (textLib && typeof textLib.getSenderJid === "function") {
     return textLib.getSenderJid(msg, sock);
   }
+  if (msg?.key?.fromMe && sock?.user?.id) {
+    return sock.user.id;
+  }
   const chatJid = msg?.key?.remoteJid || "";
   return chatJid.endsWith("@g.us") ? msg?.key?.participant || chatJid : chatJid;
 }
 
-function checkOwner(senderJid, sock, cfg) {
+function checkOwner(msg, senderJid, sock, cfg) {
+  if (msg?.key?.fromMe) return true;
   try {
-    return isOwner(senderJid, sock);
+    return Boolean(isOwner(senderJid, sock));
   } catch (_) {
-    return isOwner(senderJid, cfg, sock);
+    try {
+      return Boolean(isOwner(senderJid, cfg, sock));
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -194,20 +209,17 @@ function pickCommandEmoji(cmdName, command, reactCfg) {
 
 async function handleMessage(sock, msg, commands, runtime, config = baseConfig) {
   const cfg = config || baseConfig;
-  if (!msg || !msg.message || msg.key?.fromMe) return;
+  if (!msg || !msg.message) return;
 
-  const jid = msg.key.remoteJid;
+  const jid = msg.key?.remoteJid;
   if (!jid || jid === "status@broadcast") return;
 
+  const isFromMe = Boolean(msg.key?.fromMe);
   const senderJid = extractSenderJid(msg, sock);
-  const owner = checkOwner(senderJid, sock, cfg);
+  const owner = checkOwner(msg, senderJid, sock, cfg);
 
   const currentMode = readCurrentMode(runtime?.mode || cfg.botMode || cfg.mode || "public");
   if (runtime) runtime.mode = currentMode;
-
-  if (currentMode === "private" && !owner) {
-    return;
-  }
 
   const sessionId = runtime?.sessionId || "default";
   const prefix = runtime?.prefix || modeStore.getPrefix?.() || cfg.prefix || ".";
@@ -219,6 +231,13 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
   const [rawName, ...args] = withoutPrefix.split(/\s+/);
   const cmdName = (rawName || "").toLowerCase();
   if (!cmdName) return;
+
+  const isModeCmd = ["mode", "public", "private", "botmode"].includes(cmdName);
+
+  // Private mode: sirf owner / apne number ki baat manega, baaki sab ke liye khamosh
+  if (currentMode === "private" && !owner && !isModeCmd) {
+    return;
+  }
 
   const command = resolveCommand(commands, cmdName);
   if (!command) return;
@@ -250,6 +269,7 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     chatJid: jid,
     senderJid,
     isOwner: owner,
+    isFromMe,
     prefix,
     mode: currentMode,
     sessionId,
