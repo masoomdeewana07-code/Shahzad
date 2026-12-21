@@ -1,86 +1,89 @@
-const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
-
-function getQuotedMessage(msg) {
-  const m = msg?.message || {};
-  const ctx =
-    m?.extendedTextMessage?.contextInfo ||
-    m?.imageMessage?.contextInfo ||
-    m?.videoMessage?.contextInfo ||
-    m?.audioMessage?.contextInfo ||
-    m?.documentMessage?.contextInfo ||
-    m?.stickerMessage?.contextInfo ||
-    null;
-  return ctx?.quotedMessage || null;
+const config = require("../config");
+let sendVoicePayload = null;
+try {
+  ({ sendVoicePayload } = require("../lib/voiceHelper"));
+} catch (_) {
+  sendVoicePayload = null;
 }
 
-function unwrapMedia(quoted) {
-  if (!quoted || typeof quoted !== "object") return null;
-
-  const inner =
-    quoted?.viewOnceMessageV2Extension?.message ||
-    quoted?.viewOnceMessageV2?.message ||
-    quoted?.viewOnceMessage?.message ||
-    quoted?.ephemeralMessage?.message ||
-    quoted;
-
-  for (const [key, type] of [
-    ["imageMessage", "image"],
-    ["videoMessage", "video"],
-    ["audioMessage", "audio"]
-  ]) {
-    const node = inner?.[key];
-    if (node) {
-      const hasKeys = Boolean(node.mediaKey && (node.directPath || node.url));
-      return { type, node, hasKeys };
-    }
-  }
-  return null;
-}
+// WhatsApp Read More trick (commands stay hidden behind "Read more")
+const READ_MORE = "\u200b".repeat(4001);
 
 module.exports = {
-  name: "vv",
-  aliases: ["viewonce", "rvo", "open"],
-  category: "tools",
+  name: "menu",
+  aliases: ["m", "help", "list"],
+  category: "general",
+  description: "Show full A-Z bot commands menu hidden inside Read More",
+
   async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const quoted = getQuotedMessage(msg);
-    const target = unwrapMedia(quoted);
+    const prefix = ctx?.prefix || config.prefix || ".";
+    const botName = config.botName || "SHAHZAD MD";
+    const mode = String(ctx?.mode || config.botMode || "public").toUpperCase();
 
-    if (!target) {
-      await sock.sendMessage(jid, { text: "کسی View Once تصویر، ویڈیو یا وائس کو ریپلائی کریں۔" }, { quoted: msg });
-      return;
-    }
+    const header =
+      `╔════════════════════╗\n` +
+      `║   *${botName}*\n` +
+      `╠════════════════════╣\n` +
+      `║ • *Prefix:* ${prefix}\n` +
+      `║ • *Mode:* ${mode}\n` +
+      `║ • *Status:* Online ✅\n` +
+      `╚════════════════════╝\n\n` +
+      `👇 *ساری کمانڈز دیکھنے کے لیے Read More دبائیں*`;
 
-    if (!target.hasKeys) {
-      await sock.sendMessage(
-        jid,
-        { text: "⚠️ اس View Once میسج کا `mediaKey` موصول نہیں ہوا (WhatsApp نے پہلے ہی ڈیٹا بلاک کر دیا ہے)۔" },
-        { quoted: msg }
-      );
-      return;
-    }
+    const allCommands =
+      `\n\n📜 *MENU & INFO*\n` +
+      `• ${prefix}menu / ${prefix}m / ${prefix}help / ${prefix}list\n` +
+      `• ${prefix}owner / ${prefix}admin / ${prefix}creator\n` +
+      `• ${prefix}love / ${prefix}lo\n` +
+      `• ${prefix}me / ${prefix}voice / ${prefix}myvoice\n` +
+      `• ${prefix}ping / ${prefix}speed / ${prefix}status / ${prefix}alive\n\n` +
 
-    try {
-      const stream = await downloadContentFromMessage(target.node, target.type);
-      const chunks = [];
-      for await (const chunk of stream) chunks.push(chunk);
-      const buffer = Buffer.concat(chunks);
+      `🎨 *STICKERS & CONVERTER*\n` +
+      `• ${prefix}sticker / ${prefix}s / ${prefix}simage\n` +
+      `• ${prefix}stickervideo / ${prefix}sv\n` +
+      `• ${prefix}ssticker / ${prefix}soundsticker / ${prefix}sound sticker\n` +
+      `• ${prefix}audio sticker / ${prefix}speaker / ${prefix}as / ${prefix}ss\n` +
+      `• ${prefix}tomp3 / ${prefix}mp3 / ${prefix}toaudio / ${prefix}videoaudio\n` +
+      `• ${prefix}audioconvert / ${prefix}aconv / ${prefix}audiosticker\n\n` +
 
-      if (target.type === "image") {
-        await sock.sendMessage(jid, { image: buffer, caption: target.node.caption || "🔓 View Once" }, { quoted: msg });
-      } else if (target.type === "video") {
-        await sock.sendMessage(jid, { video: buffer, caption: target.node.caption || "🔓 View Once" }, { quoted: msg });
-      } else {
-        await sock.sendMessage(
-          jid,
-          { audio: buffer, mimetype: target.node.mimetype || "audio/ogg; codecs=opus", ptt: Boolean(target.node.ptt) },
-          { quoted: msg }
-        );
-      }
-    } catch (err) {
-      await sock.sendMessage(jid, { text: `⚠️ View Once نہیں کھل سکا: ${err?.message || err}` }, { quoted: msg });
+      `🔓 *VIEW ONCE*\n` +
+      `• ${prefix}vv / ${prefix}viewonce / ${prefix}rvo / ${prefix}open\n\n` +
+
+      `🎵 *AUDIO, VIDEO & MOVIES*\n` +
+      `• ${prefix}play / ${prefix}playaudio / ${prefix}song / ${prefix}audio\n` +
+      `• ${prefix}play audio song <نام>\n` +
+      `• ${prefix}play video song <نام>\n` +
+      `• ${prefix}video / ${prefix}playvideo / ${prefix}ytmp4\n` +
+      `• ${prefix}movie / ${prefix}film <مووی کا نام>\n\n` +
+
+      `🔎 *SEARCH & SOCIAL*\n` +
+      `• ${prefix}yts / ${prefix}ytsearch / ${prefix}searchyt / ${prefix}yt\n` +
+      `• ${prefix}tiktok / ${prefix}tt\n` +
+      `• ${prefix}ig / ${prefix}insta\n` +
+      `• ${prefix}fb\n` +
+      `• ${prefix}tts\n` +
+      `• ${prefix}photo / ${prefix}img / ${prefix}dp\n\n` +
+
+      `⚙️ *MODE & REACT*\n` +
+      `• ${prefix}mode / ${prefix}public / ${prefix}private\n` +
+      `• ${prefix}react / ${prefix}autoreact / ${prefix}rx\n\n` +
+
+      `🧮 *EXTRA UTILITY*\n` +
+      `• ${prefix}calc\n` +
+      `• ${prefix}coin\n` +
+      `• ${prefix}dice\n` +
+      `• ${prefix}time\n\n` +
+      `_Powered by ${botName}_`;
+
+    const menuText = `${header}${READ_MORE}${allCommands}`;
+
+    await sock.sendMessage(jid, { text: menuText }, { quoted: msg });
+
+    if (typeof sendVoicePayload === "function") {
+      await sendVoicePayload(sock, jid, "menu", msg).catch(() => {});
     }
   }
 };
