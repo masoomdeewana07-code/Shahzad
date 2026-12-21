@@ -1,88 +1,51 @@
-const {
-  findMediaNode,
-  downloadMediaBuffer,
-  videoToWebpSticker,
-  imageToWebpSticker,
-  extractSoundClip
-} = require("../../lib/mediaHelper");
+const { createSticker } = require("../../lib/sticker");
 
 module.exports = {
   name: "sticker",
-  aliases: ["s", "simage", "ssticker", "soundsticker", "as", "stickervideo", "sv"],
-  category: "media",
-  description: "Create image stickers, video stickers, and sound stickers",
+  aliases: ["s", "st"],
+  category: "sticker",
+  description: "Convert an image or video into a sticker",
 
   async execute(sock, msg, ctx = {}) {
-    const jid = ctx?.jid || msg?.key?.remoteJid;
+    const jid = ctx.jid || msg?.key?.remoteJid;
+    const quoted = msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+
     if (!jid) return;
 
-    const cmd = String(ctx?.commandName || "sticker").toLowerCase();
-    const isSoundMode = ["ssticker", "soundsticker", "as"].includes(cmd);
+    const mediaMessage =
+      quoted?.imageMessage ||
+      quoted?.videoMessage ||
+      msg?.message?.imageMessage ||
+      msg?.message?.videoMessage;
 
-    const mediaInfo = findMediaNode(msg);
-    if (!mediaInfo) {
-      await sock.sendMessage(
-        jid,
-        { text: "تصویر یا ویڈیو بھیجیں یا اس کو ریپلائی کر کے `.sticker` / `.s` لکھیں۔" },
-        { quoted: msg }
-      );
-      return;
-    }
-
-    let rawBuffer;
-    try {
-      rawBuffer = await downloadMediaBuffer(mediaInfo);
-    } catch (err) {
-      await sock.sendMessage(jid, { text: `میڈیا ڈاؤن لوڈ نہیں ہو سکا: ${err?.message || err}` }, { quoted: msg });
-      return;
-    }
-
-    if (!rawBuffer || !rawBuffer.length) {
-      await sock.sendMessage(jid, { text: "خالی میڈیا موصول ہوا۔" }, { quoted: msg });
-      return;
-    }
-
-    if (isSoundMode) {
-      const soundBuf = await extractSoundClip(rawBuffer, mediaInfo.type === "video", 30).catch(() => null);
-      let stickerBuf = null;
-
-      if (mediaInfo.type === "video") {
-        stickerBuf = await videoToWebpSticker(rawBuffer, 8).catch(() => null);
-      } else if (mediaInfo.type === "image" || mediaInfo.type === "sticker") {
-        stickerBuf = await imageToWebpSticker(rawBuffer).catch(() => null);
-      }
-
-      if (stickerBuf && soundBuf && soundBuf.length <= 1024 * 1024) {
-        try {
-          await sock.sendMessage(
-            jid,
-            { sticker: stickerBuf, sound: soundBuf, mimetype: "audio/ogg; codecs=opus" },
-            { quoted: msg }
-          );
-          return;
-        } catch {}
-      }
-
-      if (stickerBuf) {
-        await sock.sendMessage(jid, { sticker: stickerBuf }, { quoted: msg });
-      }
-      if (soundBuf) {
-        await sock.sendMessage(jid, { audio: soundBuf, mimetype: "audio/ogg; codecs=opus", ptt: false }, { quoted: msg });
-      } else {
-        await sock.sendMessage(jid, { text: "آڈیو/وائس نہیں نکل سکی۔" }, { quoted: msg });
-      }
+    if (!mediaMessage) {
+      await sock.sendMessage(jid, {
+        text: "🖼️ تصویر یا مختصر ویڈیو پر Reply کرکے `.s` لکھیں۔"
+      }, { quoted: msg });
       return;
     }
 
     try {
-      const webp =
-        mediaInfo.type === "video"
-          ? await videoToWebpSticker(rawBuffer, 8)
-          : await imageToWebpSticker(rawBuffer);
+      const sticker = await createSticker(sock, msg, {
+        packname: "SHAHZAD MD",
+        author: "Shahzad Zakhmi 007"
+      });
 
-      await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
+      if (!sticker) {
+        throw new Error("Sticker could not be generated.");
+      }
+
+      await sock.sendMessage(jid, {
+        sticker,
+        isAnimated: Boolean(mediaMessage.videoMessage)
+      }, { quoted: msg });
+
     } catch (err) {
-      await sock.sendMessage(jid, { text: `اسٹیکر نہیں بن سکا: ${err?.message || err}` }, { quoted: msg });
+      console.error("[STICKER ERROR]", err?.message || err);
+
+      await sock.sendMessage(jid, {
+        text: `❌ اسٹیکر نہیں بن سکا: ${err.message}`
+      }, { quoted: msg });
     }
   }
 };
