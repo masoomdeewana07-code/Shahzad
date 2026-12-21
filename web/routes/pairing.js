@@ -6,6 +6,7 @@ const ownerAuth = require("../middleware/auth");
 
 const router = express.Router();
 const rateBuckets = new Map();
+const activeRequests = new Set();
 
 function deriveOpaqueSessionId(phone) {
   const secret = config.sessionIdSecret || process.env.SESSION_ID_SECRET || process.env.PANEL_PASS;
@@ -64,6 +65,16 @@ router.post("/", async (req, res) => {
     return res.status(500).json({ ok: false, error: err.message });
   }
 
+  if (activeRequests.has(sessionId)) {
+    return res.status(409).json({
+      ok: false,
+      sessionId,
+      state: "pairing",
+      error: "Pairing request already in progress for this number."
+    });
+  }
+
+  activeRequests.add(sessionId);
   try {
     const pairingCode = await sm.requestPairingCode(sessionId, phone, req.botState?.handlers || {});
     const expiresInSeconds = Number(config.pairingCodeTtlSeconds || 300);
@@ -76,14 +87,20 @@ router.post("/", async (req, res) => {
       expiresInSeconds
     });
   } catch (err) {
-    await sm.closeSession(sessionId, false).catch(() => {});
-    const status = typeof sm.getStatus === "function" ? sm.getStatus(sessionId) : { state: "failed" };
+    const status = typeof sm.getStatus === "function" ? sm.getStatus(sessionId) : { state: "failed", hasCreds: false };
+    // Only close in-memory socket; never delete saved credentials on a failed pairing attempt
+    if (!status.hasCreds) {
+      await sm.closeSession(sessionId, false).catch(() => {});
+    }
     return res.status(502).json({
       ok: false,
       sessionId,
       state: status.state || "failed",
-      error: err?.message || "Connection Closed"
+      statusCode: status.lastStatusCode ?? null,
+      error: status.lastError || err?.message || "Connection Closed"
     });
+  } finally {
+    activeRequests.delete(sessionId);
   }
 });
 
@@ -99,6 +116,8 @@ router.get("/status/:sessionId", (req, res) => {
     sessionId: sid,
     state: status.state,
     hasCreds: Boolean(status.hasCreds),
+    lastStatusCode: status.lastStatusCode ?? null,
+    lastError: status.lastError ?? null,
     updatedAt: status.updatedAt || null
   });
 });
