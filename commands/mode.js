@@ -1,88 +1,120 @@
-const config = require("../config");
-const modeStore = require("../lib/modeStore");
-const { isOwner } = require("../lib/permissions");
+const path = require("path");
+const config = require("./config");
+const modeStore = require("./lib/modeStore");
+const { SessionManager } = require("./lib/sessionManager");
+const { loadCommands } = require("./handlers/commands");
+const { handleMessage } = require("./handlers/message");
 
-function persistMode(nextMode, updatedBy) {
-  if (typeof modeStore.setMode === "function") {
-    return modeStore.setMode(nextMode, updatedBy);
-  }
-  if (typeof modeStore.writeMode === "function") {
-    return modeStore.writeMode(nextMode);
-  }
-  throw new Error("modeStore setMode/writeMode is unavailable");
+let commandHandlerMod = null;
+try {
+  commandHandlerMod = require("./handlers/command");
+} catch (_) {
+  commandHandlerMod = null;
 }
 
-function readCurrentMode(runtime) {
-  if (typeof modeStore.getMode === "function") {
-    return modeStore.getMode();
+function buildCombinedCommands() {
+  const loaded = loadCommands(path.join(__dirname, "commands"));
+  const registry =
+    typeof commandHandlerMod?.createCommandRegistry === "function"
+      ? commandHandlerMod.createCommandRegistry()
+      : null;
+
+  const commandsMap = new Map();
+
+  if (registry?.commands instanceof Map) {
+    for (const [k, v] of registry.commands.entries()) {
+      commandsMap.set(k, v);
+    }
+    for (const [alias, primary] of registry.aliases.entries()) {
+      const cmd = registry.commands.get(primary);
+      if (cmd && !commandsMap.has(alias)) {
+        commandsMap.set(alias, cmd);
+      }
+    }
   }
-  return runtime?.mode || config.botMode || config.mode || "public";
+
+  for (const [k, v] of loaded.commands.entries()) {
+    commandsMap.set(k, v);
+  }
+  for (const [alias, primary] of loaded.aliases.entries()) {
+    const cmd = loaded.commands.get(primary);
+    if (cmd && !commandsMap.has(alias)) {
+      commandsMap.set(alias, cmd);
+    }
+  }
+
+  return {
+    commandsMap,
+    registry,
+    loadedCount: loaded.primaryCount,
+    totalPrimaryCount: registry?.count ?? loaded.primaryCount
+  };
 }
 
-async function runMode(ctx = {}, forcedMode = null) {
-  const sock = ctx.sock;
-  const msg = ctx.msg;
-  const jid = ctx.jid || ctx.chatJid || msg?.key?.remoteJid;
-  const senderJid = ctx.senderJid || msg?.key?.participant || jid;
-  const isFromMe = Boolean(ctx.isFromMe ?? msg?.key?.fromMe);
-  const runtime = ctx.runtime || null;
-  const args = Array.isArray(ctx.args) ? ctx.args : [];
+let cachedRuntime = null;
 
-  if (!isFromMe && !isOwner(senderJid, sock)) {
-    const denyText = "صرف مالک ہی بوٹ کا موڈ تبدیل کر سکتا ہے۔";
-    if (sock && jid && typeof sock.sendMessage === "function") {
-      await sock.sendMessage(jid, { text: denyText }, msg ? { quoted: msg } : undefined);
+async function startBot() {
+  if (cachedRuntime) return cachedRuntime;
+
+  const state = modeStore.getState();
+  const runtime = {
+    mode: state.mode,
+    prefix: state.prefix,
+    sessionId: "default"
+  };
+
+  const { commandsMap, registry, totalPrimaryCount } = buildCombinedCommands();
+  const sessionManager = new SessionManager();
+
+  const handlers = {
+    onConnected: (sessionId) => {
+      console.log(`[BOT] ${config.botName} connected session: ${sessionId}`);
+    },
+    onLoggedOut: (sessionId) => {
+      console.log(`[BOT] Session logged out & cleaned: ${sessionId}`);
+    },
+    onMessages: async (sessionId, sock, payload) => {
+      const messages = payload?.messages || [];
+      for (const msg of messages) {
+        try {
+          await handleMessage(
+            sock,
+            msg,
+            registry || commandsMap,
+            { ...runtime, sessionId },
+            config
+          );
+        } catch (err) {
+          console.error(`[MSG ERROR] ${sessionId}:`, err?.message || err);
+        }
+      }
     }
-    return denyText;
-  }
+  };
 
-  const next = String(forcedMode || args[0] || "").trim().toLowerCase();
+  const restored = await sessionManager.restoreSavedSessions(handlers);
+  console.log(
+    `[MAIN] ${config.botName} ready | Commands: ${totalPrimaryCount} | Restored sessions: ${restored.length}`
+  );
 
-  if (!["public", "private"].includes(next)) {
-    const current = String(readCurrentMode(runtime)).toUpperCase();
-    const infoText =
-      `*SHAHZAD MD Mode*\n` +
-      `موجودہ موڈ: *${current}*\n\n` +
-      `استعمال:\n` +
-      `• \`.mode public\`\n` +
-      `• \`.mode private\``;
+  cachedRuntime = {
+    config,
+    runtime,
+    sessionManager,
+    commands: commandsMap,
+    registry,
+    handlers
+  };
 
-    if (sock && jid && typeof sock.sendMessage === "function") {
-      await sock.sendMessage(jid, { text: infoText }, msg ? { quoted: msg } : undefined);
-    }
-    return infoText;
-  }
-
-  const saved = persistMode(next, senderJid || "owner");
-  if (runtime) runtime.mode = saved;
-
-  const replyText =
-    saved === "private"
-      ? "بوٹ *PRIVATE* موڈ میں چلا گیا ہے۔ اب صرف مالک کی بات مانے گا اور کسی اور کو ریپلائی یا ری ایکٹ نہیں دے گا۔"
-      : "بوٹ *PUBLIC* موڈ میں آ گیا ہے۔ اب سب صارفین کمانڈز استعمال کر سکتے ہیں۔";
-
-  if (sock && jid && typeof sock.sendMessage === "function") {
-    await sock.sendMessage(jid, { text: replyText }, msg ? { quoted: msg } : undefined);
-  }
-  return replyText;
+  return cachedRuntime;
 }
 
 module.exports = {
-  name: "mode",
-  aliases: ["botmode"],
-  category: "owner",
-  ownerOnly: true,
-  description: "Switch bot between public and private mode",
-
-  async execute(arg1, arg2, arg3) {
-    if (arg1 && typeof arg1 === "object" && (arg1.reply || arg1.chatJid || arg1.jid || arg1.args)) {
-      return runMode(arg1, typeof arg2 === "string" ? arg2 : null);
-    }
-    const sock = arg1;
-    const msg = arg2;
-    const ctx = arg3 || {};
-    return runMode({ ...ctx, sock, msg });
+  startBot,
+  init: startBot,
+  get sessionManager() {
+    return cachedRuntime?.sessionManager || null;
   },
-
-  run: runMode
+  get handlers() {
+    return cachedRuntime?.handlers || {};
+  }
 };
