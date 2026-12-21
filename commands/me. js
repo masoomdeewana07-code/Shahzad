@@ -1,190 +1,66 @@
-const fs = require("fs");
-const path = require("path");
 
-let voiceHelper = {};
-try {
-  voiceHelper = require("../lib/voiceHelper");
-} catch (_) {
-  voiceHelper = {};
-}
+const voiceHelper = require("../lib/voiceHelper");
 
 const {
   getPoolForCategory,
   pickRandomItem,
-  sendVoiceSafe,
-  sendVoicePayload
+  sendVoiceSafe
 } = voiceHelper;
 
-const AUDIO_EXTS = new Set([".ogg", ".opus", ".mp3", ".m4a", ".wav", ".aac", ".webm"]);
-const VOICE_JSON_PATH = path.resolve(process.cwd(), "database", "voices.json");
-const AUDIO_ROOT = path.resolve(process.cwd(), "assets", "audio");
-
 let lastMeVoice = "";
-
-function normalizeItems(input) {
-  if (!input) return [];
-  if (Array.isArray(input)) return input.filter(Boolean);
-  if (typeof input === "string") return [input];
-  if (typeof input === "object") {
-    return Object.values(input).flat().filter(Boolean);
-  }
-  return [];
-}
-
-function scanLocalAudioDir(dirPath) {
-  const results = [];
-  if (!dirPath || !fs.existsSync(dirPath)) return results;
-
-  const walk = (current) => {
-    let entries = [];
-    try {
-      entries = fs.readdirSync(current, { withFileTypes: true });
-    } catch (_) {
-      return;
-    }
-
-    for (const entry of entries) {
-      const full = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile()) {
-        const ext = path.extname(entry.name).toLowerCase();
-        if (AUDIO_EXTS.has(ext)) {
-          results.push(full);
-        }
-      }
-    }
-  };
-
-  walk(dirPath);
-  return results;
-}
-
-function readVoicesJsonCategory(category) {
-  if (!fs.existsSync(VOICE_JSON_PATH)) return [];
-  try {
-    const raw = JSON.parse(fs.readFileSync(VOICE_JSON_PATH, "utf8"));
-    const key = String(category || "").toLowerCase();
-    const direct =
-      raw?.[key] ||
-      raw?.categories?.[key] ||
-      raw?.pools?.[key] ||
-      [];
-    return normalizeItems(direct);
-  } catch (_) {
-    return [];
-  }
-}
-
-function buildMePool() {
-  const candidates = [];
-
-  if (typeof getPoolForCategory === "function") {
-    for (const cat of ["me", "myvoice", "voice", "personal", "owner"]) {
-      try {
-        candidates.push(...normalizeItems(getPoolForCategory(cat)));
-      } catch (_) {}
-    }
-  }
-
-  candidates.push(...readVoicesJsonCategory("me"));
-  candidates.push(...readVoicesJsonCategory("myvoice"));
-
-  for (const sub of ["me", "myvoice", "voice", "personal"]) {
-    candidates.push(...scanLocalAudioDir(path.join(AUDIO_ROOT, sub)));
-  }
-
-  return [...new Set(candidates.map((x) => (typeof x === "string" ? x.trim() : x)).filter(Boolean))];
-}
-
-function chooseNextVoice(pool) {
-  if (!pool.length) return null;
-
-  if (typeof pickRandomItem === "function") {
-    try {
-      const picked = pickRandomItem(pool, lastMeVoice);
-      if (picked) return picked;
-    } catch (_) {}
-  }
-
-  if (pool.length === 1) return pool[0];
-  const filtered = pool.filter((item) => item !== lastMeVoice);
-  const source = filtered.length ? filtered : pool;
-  return source[Math.floor(Math.random() * source.length)];
-}
-
-async function deliverVoice(sock, jid, msg, voice) {
-  if (typeof sendVoiceSafe === "function") {
-    try {
-      const ok = await sendVoiceSafe(sock, jid, msg, voice, { ptt: true });
-      if (ok) return true;
-    } catch (_) {}
-  }
-
-  if (typeof sendVoicePayload === "function") {
-    try {
-      await sendVoicePayload(sock, jid, "me", msg);
-      return true;
-    } catch (_) {}
-  }
-
-  if (typeof voice === "string" && /^https?:\/\//i.test(voice)) {
-    await sock.sendMessage(
-      jid,
-      { audio: { url: voice }, mimetype: "audio/ogg; codecs=opus", ptt: true },
-      { quoted: msg }
-    );
-    return true;
-  }
-
-  if (typeof voice === "string" && fs.existsSync(voice)) {
-    await sock.sendMessage(
-      jid,
-      { audio: fs.readFileSync(voice), mimetype: "audio/ogg; codecs=opus", ptt: true },
-      { quoted: msg }
-    );
-    return true;
-  }
-
-  return false;
-}
 
 module.exports = {
   name: "me",
   aliases: ["voice", "myvoice"],
   category: "audio",
-  description: "Send personal voice note from dedicated .me pool with safe fallbacks",
+  description: "Send a random personal voice note",
 
   async execute(sock, msg, ctx = {}) {
-    const jid = ctx?.jid || msg?.key?.remoteJid;
+    const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const pool = buildMePool();
-    if (!pool.length) {
-      await sock.sendMessage(
+    try {
+      const pool = getPoolForCategory("me");
+
+      if (!pool || pool.length === 0) {
+        await sock.sendMessage(jid, {
+          text: "⚠️ `.me` کے لیے کوئی وائس فائل نہیں ملی۔"
+        }, { quoted: msg });
+        return;
+      }
+
+      const chosen = pickRandomItem(pool, lastMeVoice);
+
+      if (!chosen) {
+        await sock.sendMessage(jid, {
+          text: "⚠️ وائس منتخب نہیں ہو سکی۔"
+        }, { quoted: msg });
+        return;
+      }
+
+      const sent = await sendVoiceSafe(
+        sock,
         jid,
-        {
-          text:
-            "⚠️ `.me` کی وائس فائلیں نہیں ملیں۔\n" +
-            "فائل `assets/audio/me/` میں رکھیں یا `database/voices.json` میں `\"me\": [...]` شامل کریں۔"
-        },
-        { quoted: msg }
+        msg,
+        chosen,
+        { ptt: true }
       );
-      return;
+
+      if (sent) {
+        lastMeVoice = chosen;
+        return;
+      }
+
+      await sock.sendMessage(jid, {
+        text: "⚠️ وائس نہیں بھیجی جا سکی۔ آڈیو فائل اور FFmpeg چیک کریں۔"
+      }, { quoted: msg });
+
+    } catch (error) {
+      console.error("[ME VOICE ERROR]", error);
+
+      await sock.sendMessage(jid, {
+        text: "⚠️ `.me` وائس میں مسئلہ آیا۔"
+      }, { quoted: msg });
     }
-
-    const chosen = chooseNextVoice(pool);
-    const ok = await deliverVoice(sock, jid, msg, chosen);
-
-    if (ok) {
-      lastMeVoice = chosen;
-      return;
-    }
-
-    await sock.sendMessage(
-      jid,
-      { text: "⚠️ `.me` کی وائس بھیجنے میں مسئلہ آیا۔ آڈیو فارمیٹ یا لنک چیک کریں۔" },
-      { quoted: msg }
-    );
   }
 };
