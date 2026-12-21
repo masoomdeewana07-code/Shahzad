@@ -18,32 +18,63 @@ try {
   mediaLib = null;
 }
 
+let mediaHelper = null;
+try {
+  mediaHelper = require("../lib/mediaHelper");
+} catch (_) {
+  mediaHelper = null;
+}
+
 const DEFAULT_COMMAND_EMOJIS = {
   menu: "📜",
   help: "📜",
   list: "📜",
+  owner: "👑",
+  admin: "👑",
+  creator: "👑",
+  love: "❤️",
+  lo: "❤️",
+  me: "🎙️",
+  voice: "🎙️",
+  myvoice: "🎙️",
   ping: "🏓",
   speed: "⚡",
   status: "📊",
   alive: "✅",
   sticker: "🎨",
   s: "🎨",
+  simage: "🎨",
+  stickervideo: "🎞️",
+  sv: "🎞️",
   ssticker: "🔊",
   soundsticker: "🔊",
+  as: "🔊",
   ss: "🔊",
   tomp3: "🎧",
   mp3: "🎧",
+  toaudio: "🎧",
+  audiosticker: "🎧",
+  videoaudio: "🎧",
+  audioconvert: "🎧",
+  aconv: "🎧",
   audio: "🎵",
   video: "🎬",
+  playvideo: "🎬",
+  ytmp4: "🎬",
+  movie: "🎥",
+  film: "🎥",
   photo: "🖼️",
   img: "🖼️",
   dp: "🖼️",
   vv: "🔓",
   viewonce: "🔓",
+  rvo: "🔓",
+  open: "🔓",
   yts: "🔎",
   ytsearch: "🔎",
   searchyt: "🔎",
   play: "🎵",
+  playaudio: "🎵",
   song: "🎵",
   yt: "▶️",
   tiktok: "🎵",
@@ -156,12 +187,7 @@ function getReactSettings(sessionId = "default") {
   const entry = db.react?.[sessionId];
 
   if (typeof entry === "boolean") {
-    return {
-      enabled: entry,
-      mode: "auto",
-      emoji: "⚡",
-      customMap: {}
-    };
+    return { enabled: entry, mode: "auto", emoji: "⚡", customMap: {} };
   }
 
   return {
@@ -233,8 +259,6 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
   if (!cmdName) return;
 
   const isModeCmd = ["mode", "public", "private", "botmode"].includes(cmdName);
-
-  // Private mode: sirf owner / apne number ki baat manega, baaki sab ke liye khamosh
   if (currentMode === "private" && !owner && !isModeCmd) {
     return;
   }
@@ -256,17 +280,18 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     } catch (_) {}
   }
 
-  const media = mediaHandlers?.detectMedia
-    ? mediaHandlers.detectMedia(msg)
-    : mediaLib?.detectMedia
-      ? mediaLib.detectMedia(msg)
-      : null;
+  const media =
+    mediaHandlers?.detectMedia?.(msg) ||
+    mediaLib?.detectMedia?.(msg) ||
+    mediaHelper?.findMediaNode?.(msg) ||
+    null;
 
   const ctx = {
     sock,
     msg,
     jid,
     chatJid: jid,
+    sender: senderJid,
     senderJid,
     isOwner: owner,
     isFromMe,
@@ -283,11 +308,15 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     commands,
     downloadMedia: async () => {
       if (mediaHandlers?.downloadTarget) {
-        const res = await mediaHandlers.downloadTarget(msg);
-        return res?.buffer || null;
+        const res = await mediaHandlers.downloadTarget(msg).catch(() => null);
+        if (res?.buffer) return res.buffer;
       }
       if (media?.node && mediaLib?.downloadWaMedia) {
-        return mediaLib.downloadWaMedia(media.node, media.type);
+        const buf = await mediaLib.downloadWaMedia(media.node, media.type).catch(() => null);
+        if (buf) return buf;
+      }
+      if (media?.node && mediaHelper?.downloadMediaBuffer) {
+        return mediaHelper.downloadMediaBuffer(media).catch(() => null);
       }
       return null;
     },
@@ -297,10 +326,21 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
   };
 
   if (typeof command.execute === "function") {
-    if (command.execute.length >= 2) {
-      await command.execute(sock, msg, ctx);
-    } else {
-      await command.execute(ctx);
+    try {
+      if (command.execute.length >= 2) {
+        await command.execute(sock, msg, ctx);
+      } else {
+        await command.execute(ctx);
+      }
+    } catch (err) {
+      console.error(`[CMD ERROR] ${cmdName}:`, err?.message || err);
+      try {
+        await sock.sendMessage(
+          jid,
+          { text: `⚠️ *${prefix}${cmdName}* چلانے میں مسئلہ آیا: ${err?.message || err}` },
+          { quoted: msg }
+        );
+      } catch (_) {}
     }
   }
 }
