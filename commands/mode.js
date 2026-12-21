@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 const config = require("./config");
 const modeStore = require("./lib/modeStore");
@@ -10,6 +11,28 @@ try {
   commandHandlerMod = require("./handlers/command");
 } catch (_) {
   commandHandlerMod = null;
+}
+
+function resolveDirs() {
+  const sessionDir =
+    config.sessionsDir || config.sessionDir || path.join(__dirname, "session");
+  const dataDir =
+    config.dataDir || config.databaseDir || path.join(__dirname, "database");
+  const tempDir = config.tempDir || path.join(__dirname, "temp");
+
+  return [sessionDir, dataDir, tempDir]
+    .filter((d) => typeof d === "string" && d.trim().length > 0)
+    .map((d) => path.resolve(__dirname, d));
+}
+
+function ensureBaseDirs() {
+  const dirs = resolveDirs();
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  }
+  return dirs;
 }
 
 function buildCombinedCommands() {
@@ -56,6 +79,8 @@ let cachedRuntime = null;
 async function startBot() {
   if (cachedRuntime) return cachedRuntime;
 
+  const [sessionsDir, , tempDir] = ensureBaseDirs();
+
   const state = modeStore.getState();
   const runtime = {
     mode: state.mode,
@@ -64,11 +89,14 @@ async function startBot() {
   };
 
   const { commandsMap, registry, totalPrimaryCount } = buildCombinedCommands();
-  const sessionManager = new SessionManager();
+  const sessionManager = new SessionManager({
+    sessionsDir,
+    tempDir
+  });
 
   const handlers = {
     onConnected: (sessionId) => {
-      console.log(`[BOT] ${config.botName} connected session: ${sessionId}`);
+      console.log(`[BOT] ${config.botName || "SHAHZAD MD"} connected session: ${sessionId}`);
     },
     onLoggedOut: (sessionId) => {
       console.log(`[BOT] Session logged out & cleaned: ${sessionId}`);
@@ -93,7 +121,7 @@ async function startBot() {
 
   const restored = await sessionManager.restoreSavedSessions(handlers);
   console.log(
-    `[MAIN] ${config.botName} ready | Commands: ${totalPrimaryCount} | Restored sessions: ${restored.length}`
+    `[MAIN] ${config.botName || "SHAHZAD MD"} ready | Commands: ${totalPrimaryCount} | Restored sessions: ${restored.length}`
   );
 
   cachedRuntime = {
@@ -111,6 +139,7 @@ async function startBot() {
 module.exports = {
   startBot,
   init: startBot,
+  ensureBaseDirs,
   get sessionManager() {
     return cachedRuntime?.sessionManager || null;
   },
