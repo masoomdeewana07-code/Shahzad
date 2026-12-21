@@ -1,76 +1,102 @@
-const form = document.getElementById("pairForm");
-const phoneInput = document.getElementById("phone");
-const submitBtn = document.getElementById("submitBtn");
-const codeBox = document.getElementById("codeBox");
-const codeValue = document.getElementById("codeValue");
-const copyBtn = document.getElementById("copyBtn");
-const statusEl = document.getElementById("status");
+(() => {
+  const form = document.getElementById("pairForm") || document.querySelector("form");
+  const phoneInput = document.getElementById("phoneInput") || document.querySelector('input[type="tel"], input[type="text"]');
+  const submitBtn = document.getElementById("pairBtn") || document.querySelector('button[type="submit"]');
+  const statusEl = document.getElementById("statusText") || document.getElementById("status");
+  const codeEl = document.getElementById("pairingCodeValue") || document.getElementById("codeValue");
+  const expiryEl = document.getElementById("expiryText") || document.getElementById("expiresIn");
+  const copyBtn = document.getElementById("copyCodeBtn") || document.getElementById("copyBtn");
 
-function setStatus(msg) {
-  statusEl.textContent = msg;
-}
+  let countdownTimer = null;
+  let activeSessionId = null;
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-
-  const phone = phoneInput.value.replace(/\D/g, "");
-  if (phone.length < 8 || phone.length > 15) {
-    setStatus("Valid country code ke saath number likhein (e.g. 923001234567).");
-    return;
+  function setStatus(text, isError = false) {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.dataset.error = isError ? "true" : "false";
   }
 
-  submitBtn.disabled = true;
-  codeBox.style.display = "none";
-  setStatus("Pairing code generate ho raha hai...");
+  function startExpiryCountdown(seconds) {
+    if (countdownTimer) clearInterval(countdownTimer);
+    let remaining = Number(seconds || 0);
+    if (!expiryEl || remaining <= 0) return;
 
-  try {
-    const res = await fetch("/api/pair", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone })
+    const render = () => {
+      expiryEl.textContent = remaining > 0 ? `Expires in ${remaining}s` : "Pairing code expired";
+    };
+    render();
+
+    countdownTimer = setInterval(() => {
+      remaining -= 1;
+      render();
+      if (remaining <= 0) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+    }, 1000);
+  }
+
+  async function pollSessionStatus(sessionId) {
+    if (!sessionId) return;
+    try {
+      const res = await fetch(`/api/pair/status/${encodeURIComponent(sessionId)}`);
+      const data = await res.json();
+      if (res.ok && data.state === "connected") {
+        setStatus("WhatsApp linked and connected.", false);
+      }
+    } catch {}
+  }
+
+  if (copyBtn && codeEl) {
+    copyBtn.addEventListener("click", async () => {
+      const val = (codeEl.textContent || "").trim();
+      if (!val || val === "-") return;
+      try {
+        await navigator.clipboard.writeText(val);
+        setStatus("Pairing code copied.", false);
+      } catch {
+        setStatus("Copy failed. Please copy manually.", true);
+      }
     });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || "Pairing request fail ho gayi.");
-    }
-
-    if (data.pairingCode) {
-      codeValue.textContent = data.pairingCode;
-      codeBox.style.display = "block";
-      setStatus(
-        `Session ${data.sessionId} ready (${data.activeSessions}/${data.maxSessions}).`
-      );
-    } else {
-      codeBox.style.display = "none";
-      setStatus(
-        `Number ${phone} pehle se linked hai (${data.activeSessions}/${data.maxSessions}).`
-      );
-    }
-  } catch (err) {
-    setStatus(err.message || "Server se rabta nahi ho saka.");
-  } finally {
-    submitBtn.disabled = false;
   }
-});
 
-copyBtn.addEventListener("click", async () => {
-  const code = codeValue.textContent.trim();
-  if (!code) return;
+  if (form) {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const phone = (phoneInput?.value || "").trim();
+      if (!phone) {
+        setStatus("Enter WhatsApp number with country code.", true);
+        return;
+      }
 
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(code);
-    } else {
-      const temp = document.createElement("textarea");
-      temp.value = code;
-      document.body.appendChild(temp);
-      temp.select();
-      document.execCommand("copy");
-      document.body.removeChild(temp);
-    }
-    setStatus("Pairing code copy ho gaya.");
-  } catch {
-    setStatus("Copy nahi ho saka, code ko manually select karke copy karein.");
+      if (submitBtn) submitBtn.disabled = true;
+      setStatus("Requesting pairing code...", false);
+
+      try {
+        const res = await fetch("/api/pair", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone })
+        });
+        const data = await res.json();
+        const pairingCode = data.pairingCode || data.code || "";
+
+        if (!res.ok || !data.ok || !pairingCode) {
+          setStatus(data.error || "Connection Closed", true);
+          return;
+        }
+
+        activeSessionId = data.sessionId || null;
+        if (codeEl) codeEl.textContent = pairingCode;
+        setStatus(`State: ${data.state || "pairing"}`, false);
+        startExpiryCountdown(data.expiresInSeconds || 300);
+
+        setTimeout(() => pollSessionStatus(activeSessionId), 8000);
+      } catch (err) {
+        setStatus(err?.message || "Network error while requesting code.", true);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
   }
-});
+})();
