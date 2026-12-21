@@ -1,0 +1,61 @@
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { spawn } = require("child_process");
+const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
+
+let ffmpegPath = "ffmpeg";
+try {
+  ffmpegPath = require("ffmpeg-static") || "ffmpeg";
+} catch {}
+
+function runFfmpeg(args) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(ffmpegPath, args);
+    let err = "";
+    p.stderr.on("data", (d) => (err += d.toString()));
+    p.on("close", (code) => (code === 0 ? resolve() : reject(new Error(err.slice(-200) || `ffmpeg ${code}`))));
+  });
+}
+
+module.exports = {
+  name: "ssticker",
+  aliases: ["soundsticker", "sclip"],
+  category: "stickers",
+  description: "Convert replied audio/video into a short sound clip",
+
+  async execute(sock, msg, ctx = {}) {
+    const jid = ctx?.jid || msg?.key?.remoteJid;
+    if (!jid) return;
+
+    const quoted = msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const audioNode = quoted?.audioMessage;
+    const videoNode = quoted?.videoMessage;
+    const target = audioNode || videoNode;
+
+    if (!target) {
+      await sock.sendMessage(jid, { text: "کسی آڈیو یا ویڈیو کا ریپلائی دے کر `.ssticker` لکھیں۔" }, { quoted: msg });
+      return;
+    }
+
+    const tmpIn = path.join(os.tmpdir(), `in_${Date.now()}${audioNode ? ".ogg" : ".mp4"}`);
+    const tmpOut = path.join(os.tmpdir(), `out_${Date.now()}.ogg`);
+
+    try {
+      const stream = await downloadContentFromMessage(target, audioNode ? "audio" : "video");
+      const chunks = [];
+      for await (const c of stream) chunks.push(c);
+      fs.writeFileSync(tmpIn, Buffer.concat(chunks));
+
+      await runFfmpeg(["-y", "-i", tmpIn, "-t", "8", "-c:a", "libopus", "-b:a", "64k", tmpOut]);
+      const outBuf = fs.readFileSync(tmpOut);
+
+      await sock.sendMessage(jid, { audio: outBuf, mimetype: "audio/ogg; codecs=opus", ptt: false }, { quoted: msg });
+    } catch (err) {
+      await sock.sendMessage(jid, { text: `❌ ساؤنڈ اسٹیکر نہیں بن سکا: ${err.message}` }, { quoted: msg });
+    } finally {
+      try { fs.unlinkSync(tmpIn); } catch {}
+      try { fs.unlinkSync(tmpOut); } catch {}
+    }
+  }
+};
