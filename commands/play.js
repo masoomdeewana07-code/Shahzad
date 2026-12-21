@@ -1,46 +1,50 @@
-const { searchYouTube } = require("../lib/social");
+const { fetchJson, fetchBuffer } = require("../lib/mediaHelper");
 
 module.exports = {
   name: "play",
-  aliases: ["song", "yt"],
-  category: "social",
-  description: "Search YouTube track and return top result details",
+  aliases: ["song", "playaudio", "audio"],
+  category: "media",
+  description: "Download and send audio song file",
 
   async execute(sock, msg, ctx) {
-    const { jid, args } = ctx;
-    const query = (args || []).join(" ").trim();
-
+    const jid = ctx?.jid || msg?.key?.remoteJid;
+    const query = String(ctx?.argsText || (ctx?.args || []).join(" ") || "").trim();
     if (!query) {
+      await sock.sendMessage(jid, { text: "استعمال: `.play گانے کا نام`" }, { quoted: msg });
+      return;
+    }
+
+    const apiBase = String(process.env.DOWNLOAD_API_URL || "").trim();
+    if (!apiBase) {
       await sock.sendMessage(
         jid,
-        { text: "इस्तेमाल: `.play <song name>`" },
+        { text: "آڈیو ڈاؤن لوڈ کے لیے Railway میں `DOWNLOAD_API_URL` سیٹ نہیں ہے۔" },
         { quoted: msg }
       );
       return;
     }
 
-    const results = await searchYouTube(query);
-    if (!results.length) {
+    try {
+      const sep = apiBase.includes("?") ? "&" : "?";
+      const data = await fetchJson(`${apiBase}${sep}type=audio&q=${encodeURIComponent(query)}`);
+      const audioUrl = data?.audioUrl || data?.url || data?.result?.audio;
+      if (!audioUrl) {
+        await sock.sendMessage(jid, { text: "اس گانے کی آڈیو فائل نہیں ملی۔" }, { quoted: msg });
+        return;
+      }
+
+      const buf = await fetchBuffer(audioUrl);
       await sock.sendMessage(
         jid,
-        { text: "कोई रिजल्ट नहीं मिला।" },
+        {
+          audio: buf,
+          mimetype: "audio/mpeg",
+          ptt: false
+        },
         { quoted: msg }
       );
-      return;
+    } catch (err) {
+      await sock.sendMessage(jid, { text: `آڈیو نہیں بھیجی جا سکی: ${err.message}` }, { quoted: msg });
     }
-
-    const top = results[0];
-    await sock.sendMessage(
-      jid,
-      {
-        text:
-          `*SHAHZAD MD — Music Search*\n\n` +
-          `• Title: *${top.title}*\n` +
-          `• Channel: ${top.author || "Unknown"}\n` +
-          `• Duration: ${top.duration || "N/A"}\n` +
-          `• Link: ${top.url}`
-      },
-      { quoted: msg }
-    );
   }
 };
