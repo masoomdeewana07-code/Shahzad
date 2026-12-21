@@ -15,6 +15,7 @@ function unwrapViewOnceSource(msg) {
     raw?.viewOnceMessage?.message ||
     raw?.viewOnceMessageV2?.message ||
     raw?.viewOnceMessageV2Extension?.message ||
+    raw?.ephemeralMessage?.message ||
     raw
   );
 }
@@ -23,31 +24,16 @@ function detectMedia(msg) {
   const source = unwrapViewOnceSource(msg);
 
   if (source.imageMessage) {
-    return {
-      type: "image",
-      node: source.imageMessage
-    };
+    return { type: "image", node: source.imageMessage };
   }
-
   if (source.videoMessage) {
-    return {
-      type: "video",
-      node: source.videoMessage
-    };
+    return { type: "video", node: source.videoMessage };
   }
-
   if (source.audioMessage) {
-    return {
-      type: "audio",
-      node: source.audioMessage
-    };
+    return { type: "audio", node: source.audioMessage };
   }
-
   if (source.stickerMessage) {
-    return {
-      type: "sticker",
-      node: source.stickerMessage
-    };
+    return { type: "sticker", node: source.stickerMessage };
   }
 
   return null;
@@ -55,18 +41,11 @@ function detectMedia(msg) {
 
 async function downloadTarget(msg) {
   const target = detectMedia(msg);
-
   if (!target) {
-    throw new Error(
-      "Reply to an image, video, audio or sticker."
-    );
+    throw new Error("Reply to an image, video, audio or sticker.");
   }
 
-  const buffer = await downloadWaMedia(
-    target.node,
-    target.type
-  );
-
+  const buffer = await downloadWaMedia(target.node, target.type);
   return {
     type: target.type,
     buffer,
