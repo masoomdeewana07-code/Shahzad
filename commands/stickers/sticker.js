@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const defaultConfig = require("../../config");
 
 function loadStickerLib() {
   const candidates = [
@@ -32,17 +33,17 @@ const {
 
 module.exports = {
   name: "ssticker",
-  aliases: ["soundsticker", "ssticker", "ss"],
+  aliases: ["soundsticker", "ss"],
   category: "sticker",
   description: "Convert image or video (trimmed) into sticker + companion audio",
 
-  async execute(sock, msg, ctx) {
-    const {
-      jid,
-      media,
-      downloadMedia,
-      config
-    } = ctx;
+  async execute(sock, msg, ctx = {}) {
+    const jid = ctx?.jid || msg?.key?.remoteJid;
+    const media = ctx?.media || ctx?.quotedMedia || null;
+    const downloadMedia = typeof ctx?.downloadMedia === "function" ? ctx.downloadMedia : null;
+    const cfg = ctx?.config || defaultConfig;
+
+    if (!sock || !jid) return;
 
     if (!media || !["image", "video"].includes(media.type)) {
       await sock.sendMessage(
@@ -57,9 +58,27 @@ module.exports = {
       return;
     }
 
+    if (!downloadMedia) {
+      await sock.sendMessage(
+        jid,
+        { text: "Media downloader unavailable in this context. Please try again." },
+        { quoted: msg }
+      );
+      return;
+    }
+
     const buffer = await downloadMedia();
-    const packname = config?.botName || "SHAHZAD MD";
-    const author = config?.ownerName || "SHAHZAD JAKHMI";
+    if (!buffer || !Buffer.isBuffer(buffer) || buffer.length === 0) {
+      await sock.sendMessage(
+        jid,
+        { text: "Media download failed or file is empty." },
+        { quoted: msg }
+      );
+      return;
+    }
+
+    const packname = cfg?.botName || "SHAHZAD MD";
+    const author = cfg?.ownerName || "SHAHZAD JAKHMI";
 
     if (media.type === "image") {
       const sticker = await imageBufferToSticker(buffer, {
@@ -88,15 +107,19 @@ module.exports = {
     await sock.sendMessage(jid, stickerPayload, { quoted: msg });
 
     if (soundBuffer) {
-      await sock.sendMessage(
-        jid,
-        {
-          audio: soundBuffer,
-          mimetype: "audio/ogg; codecs=opus",
-          ptt: false
-        },
-        { quoted: msg }
-      );
+      try {
+        await sock.sendMessage(
+          jid,
+          {
+            audio: soundBuffer,
+            mimetype: "audio/ogg; codecs=opus",
+            ptt: false
+          },
+          { quoted: msg }
+        );
+      } catch (audioErr) {
+        console.warn("[SSTICKER] Companion audio send failed:", audioErr?.message || audioErr);
+      }
     }
 
     await sock.sendMessage(
