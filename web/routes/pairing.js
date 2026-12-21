@@ -2,24 +2,28 @@ const crypto = require("crypto");
 const express = require("express");
 const config = require("../../config");
 const { normalizePhone, sanitizeSessionId } = require("../../lib/sessionManager");
+const ownerAuth = require("../middleware/auth");
 
 const router = express.Router();
 const rateBuckets = new Map();
 
-function makeOpaqueSessionId(phone) {
-  const secret = config.sessionIdSecret || process.env.RAILWAY_PROJECT_ID || "shahzad-md-fallback";
-  const digest = crypto.createHmac("sha256", secret).update(phone).digest("hex").slice(0, 16);
-  return sanitizeSessionId(`u_${digest}`);
+function deriveOpaqueSessionId(phone) {
+  const secret = config.sessionIdSecret || process.env.SESSION_ID_SECRET || process.env.PANEL_PASS;
+  if (!secret) {
+    throw new Error("SESSION_ID_SECRET or PANEL_PASS must be configured");
+  }
+  const digest = crypto.createHmac("sha256", secret).update(phone).digest("hex").slice(0, 20);
+  return sanitizeSessionId(`s_${digest}`);
 }
 
-function checkRateLimit(key) {
+function allowRate(key) {
   const now = Date.now();
-  const windowMs = config.rateLimitWindowMs || 60000;
-  const maxReq = config.phonePairLimit || 3;
-  const hits = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
-  if (hits.length >= maxReq) return false;
-  hits.push(now);
-  rateBuckets.set(key, hits);
+  const windowMs = Number(config.rateLimitWindowMs || 900000);
+  const maxHits = Number(config.phonePairLimit || 5);
+  const valid = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (valid.length >= maxHits) return false;
+  valid.push(now);
+  rateBuckets.set(key, valid);
   return true;
 }
 
@@ -30,57 +34,83 @@ router.post("/", async (req, res) => {
   if (!ready) {
     return res.status(503).json({
       ok: false,
+      state: "starting",
       error: "Pairing service is still starting up. Please try again in a few seconds."
     });
   }
 
   const phone = normalizePhone(req.body?.phone || "");
   if (!/^\d{10,15}$/.test(phone)) {
-    return res.status(400).json({ ok: false, error: "Invalid WhatsApp number format." });
+    return res.status(400).json({
+      ok: false,
+      state: "failed",
+      error: "Enter a valid WhatsApp number with country code."
+    });
   }
 
-  if (!checkRateLimit(`${req.ip}:${phone}`)) {
-    return res.status(429).json({ ok: false, error: "Too many pairing attempts. Try again shortly." });
+  const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!allowRate(`${clientIp}:${phone}`)) {
+    return res.status(429).json({
+      ok: false,
+      state: "failed",
+      error: "Too many pairing attempts. Please try again later."
+    });
   }
 
-  const sessionId = makeOpaqueSessionId(phone);
+  let sessionId;
+  try {
+    sessionId = deriveOpaqueSessionId(phone);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
 
   try {
-    if (typeof sm.createSocket === "function") {
-      await sm.createSocket(sessionId, req.botState.handlers || {});
-    }
-    const code = await sm.requestPairingCode(sessionId, phone);
+    const pairingCode = await sm.requestPairingCode(sessionId, phone, req.botState?.handlers || {});
+    const expiresInSeconds = Number(config.pairingCodeTtlSeconds || 300);
     return res.status(200).json({
       ok: true,
       sessionId,
-      code,
-      expiresInSeconds: config.pairingCodeTtlSeconds || 120
+      pairingCode,
+      code: pairingCode,
+      state: "pairing",
+      expiresInSeconds
     });
   } catch (err) {
-    if (typeof sm.closeSession === "function") {
-      await sm.closeSession(sessionId, { removeAuth: false }).catch(() => {});
-    }
-    return res.status(500).json({ ok: false, error: err?.message || "Failed to generate pairing code." });
+    await sm.closeSession(sessionId, false).catch(() => {});
+    const status = typeof sm.getStatus === "function" ? sm.getStatus(sessionId) : { state: "failed" };
+    return res.status(502).json({
+      ok: false,
+      sessionId,
+      state: status.state || "failed",
+      error: err?.message || "Connection Closed"
+    });
   }
 });
 
 router.get("/status/:sessionId", (req, res) => {
   const sm = req.botState?.sessionManager;
   const sid = sanitizeSessionId(req.params.sessionId || "");
-  if (!sm || !sid) return res.status(404).json({ ok: false, error: "Session not found." });
-
-  const status = typeof sm.getStatus === "function" ? sm.getStatus(sid) : { exists: false };
-  return res.status(200).json({ ok: true, sessionId: sid, status });
+  if (!sm || !sid) {
+    return res.status(404).json({ ok: false, error: "Session not found." });
+  }
+  const status = typeof sm.getStatus === "function" ? sm.getStatus(sid) : { exists: false, state: "expired" };
+  return res.status(200).json({
+    ok: true,
+    sessionId: sid,
+    state: status.state,
+    hasCreds: Boolean(status.hasCreds),
+    updatedAt: status.updatedAt || null
+  });
 });
 
-router.delete("/:sessionId", async (req, res) => {
+router.delete("/:sessionId", ownerAuth, async (req, res) => {
   const sm = req.botState?.sessionManager;
   const sid = sanitizeSessionId(req.params.sessionId || "");
-  if (!sm || typeof sm.closeSession !== "function") {
-    return res.status(503).json({ ok: false, error: "Session manager unavailable." });
+  if (!sm || !sid) {
+    return res.status(400).json({ ok: false, error: "Invalid session ID." });
   }
-  await sm.closeSession(sid, { removeAuth: true });
-  return res.status(200).json({ ok: true, sessionId: sid, closed: true });
+  await sm.closeSession(sid, true);
+  return res.status(200).json({ ok: true, sessionId: sid, state: "logged_out" });
 });
 
 module.exports = router;
