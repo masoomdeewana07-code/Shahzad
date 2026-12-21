@@ -25,74 +25,159 @@ try {
   mediaHelper = null;
 }
 
+// A-Z Command Emojis & Aliases Map
 const DEFAULT_COMMAND_EMOJIS = {
-  menu: "📜",
-  help: "📜",
-  list: "📜",
-  owner: "👑",
-  admin: "👑",
-  creator: "👑",
-  love: "❤️",
-  lo: "❤️",
-  me: "🎙️",
-  voice: "🎙️",
-  myvoice: "🎙️",
-  ping: "🏓",
-  speed: "⚡",
-  status: "📊",
-  alive: "✅",
-  sticker: "🎨",
-  s: "🎨",
-  simage: "🎨",
-  stickervideo: "🎞️",
-  sv: "🎞️",
-  ssticker: "🔊",
-  soundsticker: "🔊",
-  as: "🔊",
-  ss: "🔊",
-  tomp3: "🎧",
-  mp3: "🎧",
-  toaudio: "🎧",
-  audiosticker: "🎧",
-  videoaudio: "🎧",
-  audioconvert: "🎧",
+  // A
   aconv: "🎧",
+  admin: "👑",
+  alive: "✅",
+  as: "🔊",
   audio: "🎵",
-  video: "🎬",
-  playvideo: "🎬",
-  ytmp4: "🎬",
-  movie: "🎥",
-  film: "🎥",
-  photo: "🖼️",
-  img: "🖼️",
-  dp: "🖼️",
-  vv: "🔓",
-  viewonce: "🔓",
-  rvo: "🔓",
-  open: "🔓",
-  yts: "🔎",
-  ytsearch: "🔎",
-  searchyt: "🔎",
-  play: "🎵",
-  playaudio: "🎵",
-  song: "🎵",
-  yt: "▶️",
-  tiktok: "🎵",
-  tt: "🎵",
-  ig: "📸",
-  insta: "📸",
-  fb: "📘",
-  tts: "🗣️",
-  mode: "⚙️",
-  public: "🌍",
-  private: "🔒",
-  react: "😎",
+  audioconvert: "🎧",
+  audiosticker: "🎧",
   autoreact: "😎",
-  rx: "😎",
+
+  // C
   calc: "🧮",
   coin: "🪙",
+  creator: "👑",
+
+  // D
   dice: "🎲",
-  time: "🕒"
+  dp: "🖼️",
+
+  // F
+  fb: "📘",
+  film: "🎥",
+
+  // H
+  help: "📜",
+
+  // I
+  ig: "📸",
+  img: "🖼️",
+  insta: "📸",
+
+  // L
+  list: "📜",
+  lo: "❤️",
+  love: "❤️",
+
+  // M
+  m: "📜",
+  me: "🎙️",
+  menu: "📜",
+  mode: "⚙️",
+  movie: "🎥",
+  mp3: "🎧",
+  myvoice: "🎙️",
+
+  // O
+  open: "🔓",
+  owner: "👑",
+
+  // P
+  photo: "🖼️",
+  ping: "🏓",
+  play: "🎵",
+  playaudio: "🎵",
+  playvideo: "🎬",
+  private: "🔒",
+  public: "🌍",
+
+  // R
+  react: "😎",
+  rvo: "🔓",
+  rx: "😎",
+
+  // S
+  s: "🎨",
+  searchyt: "🔎",
+  simage: "🎨",
+  song: "🎵",
+  speaker: "🔊",
+  speed: "⚡",
+  ss: "🔊",
+  ssticker: "🔊",
+  status: "📊",
+  sticker: "🎨",
+  stickervideo: "🎞️",
+  sv: "🎞️",
+
+  // T
+  time: "🕒",
+  tiktok: "🎵",
+  toaudio: "🎧",
+  tomp3: "🎧",
+  tt: "🎵",
+  tts: "🗣️",
+
+  // V
+  video: "🎬",
+  videoaudio: "🎧",
+  viewonce: "🔓",
+  voice: "🎙️",
+  vv: "🔓",
+
+  // Y
+  yt: "▶️",
+  ytmp4: "🎬",
+  yts: "🔎",
+  ytsearch: "🔎"
+};
+
+// Primary + Alias Lookup for A-Z Commands
+const COMMAND_ALIAS_MAP = {
+  // Menu & Info
+  m: "menu",
+  help: "menu",
+  list: "menu",
+  admin: "owner",
+  creator: "owner",
+  lo: "love",
+  voice: "me",
+  myvoice: "me",
+
+  // Stickers & Media Conversion
+  s: "sticker",
+  simage: "sticker",
+  stickervideo: "sticker",
+  sv: "sticker",
+  soundsticker: "ssticker",
+  as: "ssticker",
+  ss: "ssticker",
+  speaker: "ssticker",
+  mp3: "tomp3",
+  toaudio: "tomp3",
+  audiosticker: "tomp3",
+  videoaudio: "tomp3",
+  aconv: "audioconvert",
+
+  // View Once
+  viewonce: "vv",
+  rvo: "vv",
+  open: "vv",
+
+  // Audio / Video / Movie Downloads
+  song: "play",
+  playaudio: "play",
+  audio: "play",
+  playvideo: "video",
+  ytmp4: "video",
+  film: "movie",
+
+  // Search & Social
+  ytsearch: "yts",
+  searchyt: "yts",
+  insta: "ig",
+  tt: "tiktok",
+
+  // Photo / Utility / Mode / React
+  img: "photo",
+  dp: "photo",
+  botmode: "mode",
+  autoreact: "react",
+  rx: "react"
 };
 
 function readSettingsDb() {
@@ -163,21 +248,53 @@ function checkOwner(msg, senderJid, sock, cfg) {
   }
 }
 
+function normalizeCommandAndArgs(withoutPrefix) {
+  // Multi-word aliases first
+  if (/^sound\s+sticker\b/i.test(withoutPrefix)) {
+    const rest = withoutPrefix.replace(/^sound\s+sticker\b/i, "").trim();
+    return { cmdName: "ssticker", args: rest ? rest.split(/\s+/) : [] };
+  }
+  if (/^audio\s+sticker\b/i.test(withoutPrefix)) {
+    const rest = withoutPrefix.replace(/^audio\s+sticker\b/i, "").trim();
+    return { cmdName: "ssticker", args: rest ? rest.split(/\s+/) : [] };
+  }
+  if (/^play\s+video\s+song\b/i.test(withoutPrefix)) {
+    const rest = withoutPrefix.replace(/^play\s+video\s+song\b/i, "").trim();
+    return { cmdName: "video", args: rest ? rest.split(/\s+/) : [] };
+  }
+  if (/^play\s+audio\s+song\b/i.test(withoutPrefix)) {
+    const rest = withoutPrefix.replace(/^play\s+audio\s+song\b/i, "").trim();
+    return { cmdName: "play", args: rest ? rest.split(/\s+/) : [] };
+  }
+
+  const [rawName, ...args] = withoutPrefix.split(/\s+/);
+  const rawLower = (rawName || "").toLowerCase();
+  const cmdName = COMMAND_ALIAS_MAP[rawLower] || rawLower;
+  return { cmdName, args };
+}
+
 function resolveCommand(commands, cmdName) {
-  if (!commands) return null;
-  if (typeof commands.resolve === "function") {
-    return commands.resolve(cmdName);
-  }
-  if (commands.commands instanceof Map) {
-    if (commands.commands.has(cmdName)) return commands.commands.get(cmdName);
-    const primary = commands.aliases?.get?.(cmdName);
-    return primary ? commands.commands.get(primary) || null : null;
-  }
-  if (commands instanceof Map) {
-    return commands.get(cmdName) || null;
-  }
-  if (typeof commands === "object") {
-    return commands[cmdName] || null;
+  if (!commands || !cmdName) return null;
+  const candidates = [cmdName, COMMAND_ALIAS_MAP[cmdName]].filter(Boolean);
+
+  for (const key of candidates) {
+    if (typeof commands.resolve === "function") {
+      const hit = commands.resolve(key);
+      if (hit) return hit;
+    }
+    if (commands.commands instanceof Map) {
+      if (commands.commands.has(key)) return commands.commands.get(key);
+      const primary = commands.aliases?.get?.(key);
+      if (primary && commands.commands.has(primary)) {
+        return commands.commands.get(primary);
+      }
+    }
+    if (commands instanceof Map && commands.has(key)) {
+      return commands.get(key);
+    }
+    if (typeof commands === "object" && commands[key]) {
+      return commands[key];
+    }
   }
   return null;
 }
@@ -254,11 +371,12 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
   if (!text.startsWith(prefix)) return;
 
   const withoutPrefix = text.slice(prefix.length).trim();
-  const [rawName, ...args] = withoutPrefix.split(/\s+/);
-  const cmdName = (rawName || "").toLowerCase();
+  if (!withoutPrefix) return;
+
+  const { cmdName, args } = normalizeCommandAndArgs(withoutPrefix);
   if (!cmdName) return;
 
-  const isModeCmd = ["mode", "public", "private", "botmode"].includes(cmdName);
+  const isModeCmd = ["mode", "public", "private"].includes(cmdName);
   if (currentMode === "private" && !owner && !isModeCmd) {
     return;
   }
@@ -349,5 +467,6 @@ module.exports = {
   handleMessage,
   getReactSettings,
   setReactSettings,
-  DEFAULT_COMMAND_EMOJIS
+  DEFAULT_COMMAND_EMOJIS,
+  COMMAND_ALIAS_MAP
 };
