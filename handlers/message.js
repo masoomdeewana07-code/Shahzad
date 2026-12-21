@@ -1,12 +1,23 @@
-const { readMode } = require("../lib/modeStore");
-const { readDB, writeDB } = require("../lib/database");
-const { extractText, getSenderJid } = require("../lib/text");
+const baseConfig = require("../config");
+const modeStore = require("../lib/modeStore");
+const database = require("../lib/database");
 const { isOwner } = require("../lib/permissions");
-const { detectMedia, downloadTarget } = require("../lib/media");
 
-// کمانڈ کے نام کے حساب سے ڈیفالٹ ایموجیز
+let textLib = null;
+try {
+  textLib = require("../lib/text");
+} catch (_) {
+  textLib = null;
+}
+
+let mediaLib = null;
+try {
+  mediaLib = require("../lib/media");
+} catch (_) {
+  mediaLib = null;
+}
+
 const DEFAULT_COMMAND_EMOJIS = {
-  // مینیو اور اسٹیٹس
   menu: "📜",
   help: "📜",
   list: "📜",
@@ -14,8 +25,6 @@ const DEFAULT_COMMAND_EMOJIS = {
   speed: "⚡",
   status: "📊",
   alive: "✅",
-
-  // اسٹیکرز اور میڈیا
   sticker: "🎨",
   s: "🎨",
   ssticker: "🔊",
@@ -27,8 +36,6 @@ const DEFAULT_COMMAND_EMOJIS = {
   video: "🎬",
   photo: "🖼️",
   img: "🖼️",
-
-  // سوشل میڈیا / سرچ
   yts: "🔎",
   ytsearch: "🔎",
   searchyt: "🔎",
@@ -41,8 +48,6 @@ const DEFAULT_COMMAND_EMOJIS = {
   insta: "📸",
   fb: "📘",
   tts: "🗣️",
-
-  // اونر اور سیٹنگز
   mode: "⚙️",
   public: "🌍",
   private: "🔒",
@@ -51,8 +56,87 @@ const DEFAULT_COMMAND_EMOJIS = {
   rx: "😎"
 };
 
+function readSettingsDb() {
+  if (typeof database.readJson === "function") {
+    return database.readJson("settings", { react: {} });
+  }
+  if (typeof database.readDB === "function") {
+    return database.readDB("settings", { react: {} });
+  }
+  return { react: {} };
+}
+
+function writeSettingsDb(data) {
+  if (typeof database.writeJson === "function") {
+    return database.writeJson("settings", data);
+  }
+  if (typeof database.writeDB === "function") {
+    return database.writeDB("settings", data);
+  }
+  return false;
+}
+
+function readCurrentMode(fallbackMode) {
+  if (typeof modeStore.getMode === "function") {
+    return modeStore.getMode();
+  }
+  if (typeof modeStore.readMode === "function") {
+    return modeStore.readMode(fallbackMode);
+  }
+  return fallbackMode || "public";
+}
+
+function extractMessageText(msg) {
+  if (textLib && typeof textLib.extractText === "function") {
+    return String(textLib.extractText(msg) || "");
+  }
+  const m = msg?.message || {};
+  return String(
+    m.conversation ||
+      m.extendedTextMessage?.text ||
+      m.imageMessage?.caption ||
+      m.videoMessage?.caption ||
+      ""
+  );
+}
+
+function extractSenderJid(msg, sock) {
+  if (textLib && typeof textLib.getSenderJid === "function") {
+    return textLib.getSenderJid(msg, sock);
+  }
+  const chatJid = msg?.key?.remoteJid || "";
+  return chatJid.endsWith("@g.us") ? msg?.key?.participant || chatJid : chatJid;
+}
+
+function checkOwner(senderJid, sock, cfg) {
+  try {
+    return isOwner(senderJid, sock);
+  } catch (_) {
+    return isOwner(senderJid, cfg, sock);
+  }
+}
+
+function resolveCommand(commands, cmdName) {
+  if (!commands) return null;
+  if (typeof commands.resolve === "function") {
+    return commands.resolve(cmdName);
+  }
+  if (commands.commands instanceof Map) {
+    if (commands.commands.has(cmdName)) return commands.commands.get(cmdName);
+    const primary = commands.aliases?.get?.(cmdName);
+    return primary ? commands.commands.get(primary) || null : null;
+  }
+  if (commands instanceof Map) {
+    return commands.get(cmdName) || null;
+  }
+  if (typeof commands === "object") {
+    return commands[cmdName] || null;
+  }
+  return null;
+}
+
 function getReactSettings(sessionId = "default") {
-  const db = readDB("settings", { react: {} });
+  const db = readSettingsDb();
   const entry = db.react?.[sessionId];
 
   if (typeof entry === "boolean") {
@@ -66,72 +150,67 @@ function getReactSettings(sessionId = "default") {
 
   return {
     enabled: entry?.enabled ?? true,
-    mode: entry?.mode || "auto", // "auto" یا "fixed"
+    mode: entry?.mode || "auto",
     emoji: entry?.emoji || "⚡",
     customMap: entry?.customMap || {}
   };
 }
 
 function setReactSettings(sessionId, patch) {
-  const db = readDB("settings", { react: {} });
+  const db = readSettingsDb();
   const current = getReactSettings(sessionId);
-  db.react[sessionId] = {
+  const nextReact = { ...(db.react || {}) };
+  nextReact[sessionId] = {
     ...current,
     ...patch,
     customMap: patch.customMap ?? current.customMap
   };
-  writeDB("settings", db);
-  return db.react[sessionId];
+  writeSettingsDb({ ...db, react: nextReact });
+  return nextReact[sessionId];
 }
 
 function pickCommandEmoji(cmdName, command, reactCfg) {
   if (reactCfg.mode === "fixed") {
     return reactCfg.emoji || "⚡";
   }
-
-  // 1. اگر اونر نے اس کمانڈ کے لیے اپنا ایموجی سیٹ کیا ہو
   if (reactCfg.customMap && reactCfg.customMap[cmdName]) {
     return reactCfg.customMap[cmdName];
   }
-
-  // 2. کمانڈ کے نام سے میچ کریں
   if (DEFAULT_COMMAND_EMOJIS[cmdName]) {
     return DEFAULT_COMMAND_EMOJIS[cmdName];
   }
 
-  // 3. کمانڈ کی کیٹیگری کے حساب سے فال بیک ایموجی
   const category = (command?.category || "").toLowerCase();
-  if (category === "sticker") return "🎨";
-  if (category === "media") return "🎬";
-  if (category === "social") return "🔎";
-  if (category === "owner") return "👑";
-  if (category === "group") return "👥";
+  if (category.includes("sticker")) return "🎨";
+  if (category.includes("media") || category.includes("video")) return "🎬";
+  if (category.includes("music") || category.includes("audio")) return "🎵";
+  if (category.includes("social")) return "🔎";
+  if (category.includes("owner")) return "👑";
+  if (category.includes("group")) return "👥";
 
-  // 4. آخری ڈیفالٹ ایموجی
   return reactCfg.emoji || "⚡";
 }
 
-async function handleMessage(sock, msg, commands, runtime, config) {
+async function handleMessage(sock, msg, commands, runtime, config = baseConfig) {
+  const cfg = config || baseConfig;
   if (!msg || !msg.message || msg.key?.fromMe) return;
 
   const jid = msg.key.remoteJid;
   if (!jid || jid === "status@broadcast") return;
 
-  const senderJid = getSenderJid(msg, sock);
-  const owner = isOwner(senderJid, config, sock);
+  const senderJid = extractSenderJid(msg, sock);
+  const owner = checkOwner(senderJid, sock, cfg);
 
-  // ہر میسج پر تازہ موڈ پڑھیں
-  const currentMode = readMode(runtime?.mode || config.mode || "public");
+  const currentMode = readCurrentMode(runtime?.mode || cfg.botMode || cfg.mode || "public");
   if (runtime) runtime.mode = currentMode;
 
-  // پرائیویٹ موڈ میں صرف مالک کی بات مانیں؛ کسی اور کو ریپلائی یا ری ایکٹ نہ دیں
   if (currentMode === "private" && !owner) {
     return;
   }
 
   const sessionId = runtime?.sessionId || "default";
-  const prefix = runtime?.prefix || config.prefix || ".";
-  const text = extractText(msg).trim();
+  const prefix = runtime?.prefix || modeStore.getPrefix?.() || cfg.prefix || ".";
+  const text = extractMessageText(msg).trim();
 
   if (!text.startsWith(prefix)) return;
 
@@ -140,7 +219,7 @@ async function handleMessage(sock, msg, commands, runtime, config) {
   const cmdName = (rawName || "").toLowerCase();
   if (!cmdName) return;
 
-  const command = commands.get(cmdName);
+  const command = resolveCommand(commands, cmdName);
   if (!command) return;
 
   if (command.ownerOnly && !owner) {
@@ -157,9 +236,12 @@ async function handleMessage(sock, msg, commands, runtime, config) {
     } catch (_) {}
   }
 
-  const media = detectMedia(msg);
+  const media = mediaLib?.detectMedia ? mediaLib.detectMedia(msg) : null;
   const ctx = {
+    sock,
+    msg,
     jid,
+    chatJid: jid,
     senderJid,
     isOwner: owner,
     prefix,
@@ -167,14 +249,23 @@ async function handleMessage(sock, msg, commands, runtime, config) {
     sessionId,
     text,
     args,
+    argsText: args.join(" "),
     media,
-    downloadMedia: () => downloadTarget(sock, msg, media, config),
+    runtime,
+    downloadMedia: () =>
+      mediaLib?.downloadTarget ? mediaLib.downloadTarget(sock, msg, media, cfg) : null,
     getReactSettings: () => getReactSettings(sessionId),
     setReactSettings: (patch) => setReactSettings(sessionId, patch),
-    config
+    config: cfg
   };
 
-  await command.execute(sock, msg, ctx);
+  if (typeof command.execute === "function") {
+    if (command.execute.length >= 2) {
+      await command.execute(sock, msg, ctx);
+    } else {
+      await command.execute(ctx);
+    }
+  }
 }
 
 module.exports = {
