@@ -4,7 +4,7 @@ const {
   videoToWebpSticker,
   imageToWebpSticker,
   extractSoundClip
-} = require("../lib/mediaHelper");
+} = require("../../lib/mediaHelper");
 
 module.exports = {
   name: "sticker",
