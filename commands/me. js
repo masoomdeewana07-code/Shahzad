@@ -1,29 +1,33 @@
 const { getPoolForCategory, pickRandomItem, sendVoiceSafe } = require("../lib/voiceHelper");
 
-let lastMeVoice = "";
-
 module.exports = {
   name: "me",
   aliases: ["voice", "myvoice"],
   category: "audio",
-  description: "Send a different voice note on each .me call",
+  description: "Send personal voice note from dedicated .me pool",
 
-  async execute(sock, msg, ctx) {
+  async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
     const pool = getPoolForCategory("me");
     if (!pool.length) {
-      await sock.sendMessage(jid, { text: "`.me` کے لیے کوئی وائس نہیں ملی۔" }, { quoted: msg });
+      await sock.sendMessage(
+        jid,
+        { text: "⚠️ `.me` کی وائس فائلیں نہیں ملیں۔ `assets/audio/` یا `database/voices.json` چیک کریں۔" },
+        { quoted: msg }
+      );
       return;
     }
 
-    const chosen = pickRandomItem(pool, lastMeVoice);
-    lastMeVoice = chosen;
-
+    const chosen = pickRandomItem(pool);
     const ok = await sendVoiceSafe(sock, jid, msg, chosen, { ptt: true });
     if (!ok) {
-      await sock.sendMessage(jid, { text: "`.me` وائس بھیجنے میں مسئلہ آیا۔" }, { quoted: msg });
+      await sock.sendMessage(
+        jid,
+        { text: "⚠️ `.me` کی وائس بھیجنے میں مسئلہ آیا۔" },
+        { quoted: msg }
+      );
     }
   }
 };
