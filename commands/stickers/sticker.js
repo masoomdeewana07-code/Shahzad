@@ -1,135 +1,88 @@
-const fs = require("fs");
-const path = require("path");
-const defaultConfig = require("../../config");
-
-function loadStickerLib() {
-  const candidates = [
-    "../../lib/sticker",
-    "../../lib/sticker.js",
-    path.join(process.cwd(), "lib/sticker")
-  ];
-
-  for (const candidate of candidates) {
-    try {
-      if (candidate.startsWith("/") || /^[A-Za-z]:\\/.test(candidate)) {
-        if (fs.existsSync(`${candidate}.js`) || fs.existsSync(candidate)) {
-          return require(candidate);
-        }
-      } else {
-        return require(candidate);
-      }
-    } catch (_) {
-      // Try next path
-    }
-  }
-
-  return require("../../lib/sticker");
-}
-
 const {
-  imageBufferToSticker,
-  videoBufferToSoundSticker
-} = loadStickerLib();
+  findMediaNode,
+  downloadMediaBuffer,
+  videoToWebpSticker,
+  imageToWebpSticker,
+  extractSoundClip
+} = require("../lib/mediaHelper");
 
 module.exports = {
-  name: "ssticker",
-  aliases: ["soundsticker", "ss"],
-  category: "sticker",
-  description: "Convert image or video (trimmed) into sticker + companion audio",
+  name: "sticker",
+  aliases: ["s", "simage", "ssticker", "soundsticker", "as"],
+  category: "media",
+  description: "Create image/video stickers and 30s sound stickers with fallback",
 
-  async execute(sock, msg, ctx = {}) {
+  async execute(sock, msg, ctx) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
-    const media = ctx?.media || ctx?.quotedMedia || null;
-    const downloadMedia = typeof ctx?.downloadMedia === "function" ? ctx.downloadMedia : null;
-    const cfg = ctx?.config || defaultConfig;
+    if (!jid) return;
 
-    if (!sock || !jid) return;
+    const cmd = String(ctx?.commandName || "sticker").toLowerCase();
+    const isSoundMode = ["ssticker", "soundsticker", "as"].includes(cmd);
 
-    if (!media || !["image", "video"].includes(media.type)) {
+    const mediaInfo = findMediaNode(msg);
+    if (!mediaInfo) {
       await sock.sendMessage(
         jid,
-        {
-          text:
-            "Kisi *image* ya *video* ko reply karke `.ssticker` likhein.\n" +
-            "Note: 25–30s video ko sticker ke liye pehle 8s clip mein trim kiya jata hai aur audio saath bheja jata hai."
-        },
+        { text: "تصویر، ویڈیو، یا آڈیو بھیجیں یا اس کو ریپلائی کر کے `.sticker` یا `.ssticker` لکھیں۔" },
         { quoted: msg }
       );
       return;
     }
 
-    if (!downloadMedia) {
-      await sock.sendMessage(
-        jid,
-        { text: "Media downloader unavailable in this context. Please try again." },
-        { quoted: msg }
-      );
+    let rawBuffer;
+    try {
+      rawBuffer = await downloadMediaBuffer(mediaInfo);
+    } catch (err) {
+      await sock.sendMessage(jid, { text: `میڈیا ڈاؤن لوڈ نہیں ہو سکا: ${err.message}` }, { quoted: msg });
       return;
     }
 
-    const buffer = await downloadMedia();
-    if (!buffer || !Buffer.isBuffer(buffer) || buffer.length === 0) {
-      await sock.sendMessage(
-        jid,
-        { text: "Media download failed or file is empty." },
-        { quoted: msg }
-      );
+    if (!rawBuffer || !rawBuffer.length) {
+      await sock.sendMessage(jid, { text: "خالی میڈیا موصول ہوا۔" }, { quoted: msg });
       return;
     }
 
-    const packname = cfg?.botName || "SHAHZAD MD";
-    const author = cfg?.ownerName || "SHAHZAD JAKHMI";
-
-    if (media.type === "image") {
-      const sticker = await imageBufferToSticker(buffer, {
-        packname,
-        author
-      });
-
-      await sock.sendMessage(jid, { sticker }, { quoted: msg });
-      return;
-    }
-
-    const { stickerBuffer, soundBuffer, trimmedToSeconds } =
-      await videoBufferToSoundSticker(buffer, {
-        packname,
-        author,
-        maxDurationSec: 8,
-        soundDurationSec: 10
-      });
-
-    const stickerPayload = { sticker: stickerBuffer };
-    if (soundBuffer) {
-      // Compatible with newer Baileys builds that accept `sound` on stickers; ignored safely if unsupported
-      stickerPayload.sound = soundBuffer;
-    }
-
-    await sock.sendMessage(jid, stickerPayload, { quoted: msg });
-
-    if (soundBuffer) {
-      try {
-        await sock.sendMessage(
-          jid,
-          {
-            audio: soundBuffer,
-            mimetype: "audio/ogg; codecs=opus",
-            ptt: false
-          },
-          { quoted: msg }
-        );
-      } catch (audioErr) {
-        console.warn("[SSTICKER] Companion audio send failed:", audioErr?.message || audioErr);
+    if (isSoundMode) {
+      const soundBuf = await extractSoundClip(rawBuffer, mediaInfo.type === "video", 30).catch(() => null);
+      let stickerBuf = null;
+      if (mediaInfo.type === "video") {
+        stickerBuf = await videoToWebpSticker(rawBuffer, 10).catch(() => null);
+      } else if (mediaInfo.type === "image") {
+        stickerBuf = await imageToWebpSticker(rawBuffer).catch(() => null);
       }
+
+      if (stickerBuf && soundBuf && soundBuf.length <= 1024 * 1024) {
+        try {
+          await sock.sendMessage(
+            jid,
+            { sticker: stickerBuf, sound: soundBuf, mimetype: "audio/ogg; codecs=opus" },
+            { quoted: msg }
+          );
+          return;
+        } catch (_) {
+          // Baileys 6.7.24 fallback: send sticker and 30s audio separately
+        }
+      }
+
+      if (stickerBuf) {
+        await sock.sendMessage(jid, { sticker: stickerBuf }, { quoted: msg });
+      }
+      if (soundBuf) {
+        await sock.sendMessage(jid, { audio: soundBuf, mimetype: "audio/ogg; codecs=opus", ptt: false }, { quoted: msg });
+      } else {
+        await sock.sendMessage(jid, { text: "آڈیو/وائس نہیں نکل سکی (ffmpeg چیک کریں)۔" }, { quoted: msg });
+      }
+      return;
     }
 
-    await sock.sendMessage(
-      jid,
-      {
-        text:
-          `Sticker ready (first ${trimmedToSeconds}s trimmed for WhatsApp limits). ` +
-          `Agar aapke WhatsApp mein native speaker-sticker ayi ho to sound saath attach hai, warna upar wali audio clip sun lein.`
-      },
-      { quoted: msg }
-    );
+    try {
+      const webp =
+        mediaInfo.type === "video"
+          ? await videoToWebpSticker(rawBuffer, 10)
+          : await imageToWebpSticker(rawBuffer);
+      await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
+    } catch (err) {
+      await sock.sendMessage(jid, { text: `اسٹیکر نہیں بن سکا: ${err.message}` }, { quoted: msg });
+    }
   }
 };
