@@ -25,9 +25,37 @@ function parsePlayRequest(commandName, rawInput) {
   return { mode, query: text || rawInput.trim() };
 }
 
+function extractMediaUrl(data, mode) {
+  if (mode === "video") {
+    return (
+      data?.videoUrl ||
+      data?.movieUrl ||
+      data?.downloadUrl ||
+      data?.url ||
+      data?.result?.video ||
+      data?.result?.videoUrl ||
+      data?.result?.url ||
+      data?.data?.videoUrl ||
+      data?.data?.url ||
+      ""
+    );
+  }
+  return (
+    data?.audioUrl ||
+    data?.downloadUrl ||
+    data?.url ||
+    data?.result?.audio ||
+    data?.result?.audioUrl ||
+    data?.result?.url ||
+    data?.data?.audioUrl ||
+    data?.data?.url ||
+    ""
+  );
+}
+
 module.exports = {
   name: "play",
-  aliases: ["song", "playaudio", "audio", "video", "playvideo", "ytmp4"],
+  aliases: ["song", "playaudio", "audio", "playvideo", "ytmp4"],
   category: "media",
   description: "Download and send audio song or video song file",
 
@@ -43,7 +71,7 @@ module.exports = {
           text:
             "استعمال:\n" +
             "• `.play گانے کا نام`\n" +
-            "• `.play audio song گانے کا نام`\n" +
+            "• `.play song گانے کا نام`\n" +
             "• `.play video song گانے کا نام`\n" +
             "• `.video گانے کا نام`"
         },
@@ -67,14 +95,19 @@ module.exports = {
     try {
       const sep = apiBase.includes("?") ? "&" : "?";
       const data = await fetchJson(`${apiBase}${sep}type=${mode}&q=${encodeURIComponent(query)}`);
+      const mediaUrl = extractMediaUrl(data, mode);
 
+      if (!mediaUrl) {
+        await sock.sendMessage(
+          jid,
+          { text: `اس گانے کی ${mode === "video" ? "ویڈیو" : "آڈیو"} فائل نہیں ملی۔` },
+          { quoted: msg }
+        );
+        return;
+      }
+
+      const buf = await fetchBuffer(mediaUrl);
       if (mode === "video") {
-        const videoUrl = data?.videoUrl || data?.movieUrl || data?.url || data?.result?.video;
-        if (!videoUrl) {
-          await sock.sendMessage(jid, { text: "اس گانے کی ویڈیو فائل نہیں ملی۔" }, { quoted: msg });
-          return;
-        }
-        const buf = await fetchBuffer(videoUrl);
         await sock.sendMessage(
           jid,
           { video: buf, mimetype: "video/mp4", caption: data?.title || query },
@@ -83,13 +116,6 @@ module.exports = {
         return;
       }
 
-      const audioUrl = data?.audioUrl || data?.url || data?.result?.audio;
-      if (!audioUrl) {
-        await sock.sendMessage(jid, { text: "اس گانے کی آڈیو فائل نہیں ملی۔" }, { quoted: msg });
-        return;
-      }
-
-      const buf = await fetchBuffer(audioUrl);
       await sock.sendMessage(
         jid,
         { audio: buf, mimetype: "audio/mpeg", ptt: false },
