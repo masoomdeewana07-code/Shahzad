@@ -16,7 +16,11 @@ const MENU_GROUPS = [
   },
   {
     title: "🎨 STICKER & SOUND",
-    commands: [".sticker", ".s", ".simage", ".soundsticker", ".as", ".sound", ".mediainfo"]
+    commands: [".sticker", ".s", ".simage", ".soundsticker", ".audiosticker", ".sound", ".mediainfo"]
+  },
+  {
+    title: "🎧 AUDIO & VIEW ONCE",
+    commands: [".tomp3", ".mp3", ".toaudio", ".videoaudio", ".vv", ".viewonce", ".dp", ".pp"]
   },
   {
     title: "👥 GROUP MANAGEMENT",
@@ -253,10 +257,9 @@ async function menuCommand(context = {}, registry = null) {
     await sendTextSafe(sock, chat, reply, msg, header);
   }
 
-  const readMore = "\u200e".repeat(4001);
-  const hiddenMenu = `${readMore}\n\n${commandList}`;
-
-  await sendTextSafe(sock, chat, reply, msg, hiddenMenu);
+  if (config.menuHiddenList !== false) {
+    await sendTextSafe(sock, chat, reply, msg, commandList);
+  }
   return `${header}\n\n${commandList}`;
 }
 
