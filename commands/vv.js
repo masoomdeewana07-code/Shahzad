@@ -1,13 +1,20 @@
 const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 
-function unwrapViewOnce(msg) {
-  const ctx =
-    msg?.message?.extendedTextMessage?.contextInfo ||
-    msg?.message?.imageMessage?.contextInfo ||
-    msg?.message?.videoMessage?.contextInfo ||
-    msg?.message?.audioMessage?.contextInfo ||
-    null;
+function getContextInfo(message) {
+  if (!message || typeof message !== "object") return null;
+  return (
+    message?.extendedTextMessage?.contextInfo ||
+    message?.imageMessage?.contextInfo ||
+    message?.videoMessage?.contextInfo ||
+    message?.audioMessage?.contextInfo ||
+    message?.documentMessage?.contextInfo ||
+    message?.stickerMessage?.contextInfo ||
+    null
+  );
+}
 
+function unwrapViewOnce(msg) {
+  const ctx = getContextInfo(msg?.message);
   const quoted = ctx?.quotedMessage || null;
   if (!quoted) return null;
 
@@ -15,6 +22,7 @@ function unwrapViewOnce(msg) {
     quoted?.viewOnceMessage?.message ||
     quoted?.viewOnceMessageV2?.message ||
     quoted?.viewOnceMessageV2Extension?.message ||
+    quoted?.ephemeralMessage?.message ||
     quoted;
 
   if (inner?.imageMessage) {
