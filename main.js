@@ -1,78 +1,109 @@
 const fs = require("fs");
 const path = require("path");
-
 const config = require("./config");
-const { loadCommands } = require("./handlers/command");
+const modeStore = require("./lib/modeStore");
+const { SessionManager, sanitizeSessionId, normalizePhone } = require("./lib/sessionManager");
+const { loadCommands } = require("./handlers/commands");
 const { handleMessage } = require("./handlers/message");
-const { handleSocketError } = require("./handlers/error");
-const { SessionManager, listSessions } =
-  require("./lib/sessionManager");
-const { readMode } = require("./lib/modeStore");
 
-function ensureBaseDirs() {
-  [
-    config.sessionDir,
-    config.dbDir,
-    config.tempDir,
-    "./logs"
-  ].forEach(dir => {
-    fs.mkdirSync(path.resolve(dir), {
-      recursive: true
-    });
-  });
+function ensureBaseDirs(cfg = config) {
+  const dirs = {
+    sessionsDir: cfg.sessionsDir || path.resolve(__dirname, "session"),
+    dataDir: cfg.dataDir || path.resolve(__dirname, "database"),
+    tempDir: cfg.tempDir || path.resolve(__dirname, "temp"),
+    publicDir: cfg.publicDir || path.resolve(__dirname, "web/public")
+  };
+
+  for (const dir of Object.values(dirs)) {
+    if (typeof dir === "string" && dir.length > 0) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  }
+  return dirs;
 }
 
-async function startBot(sessionIds = []) {
-  ensureBaseDirs();
+let cachedRuntime = null;
+let bootPromise = null;
 
-  const commands = loadCommands(
-    path.join(__dirname, "commands")
-  );
+async function startBot(options = {}) {
+  if (cachedRuntime) return cachedRuntime;
+  if (bootPromise) return bootPromise;
 
-  const manager = new SessionManager();
+  bootPromise = (async () => {
+    const dirs = ensureBaseDirs(config);
+    const modeState = typeof modeStore.getState === "function" ? modeStore.getState() : { mode: config.botMode, prefix: config.prefix };
 
-  const runtime = {
-    prefix: config.prefix,
-    mode: readMode(config.mode)
-  };
+    const commandsDir = path.resolve(__dirname, "commands");
+    const commands = typeof loadCommands === "function" ? loadCommands(commandsDir) : new Map();
 
-  const existing = listSessions();
+    const sessionManager =
+      options.sessionManager ||
+      new SessionManager({
+        sessionsDir: dirs.sessionsDir,
+        dataDir: dirs.dataDir,
+        tempDir: dirs.tempDir,
+        maxSessions: config.maxSessions,
+        secret: config.sessionIdSecret
+      });
 
-  const targets = [
-    ...new Set([...existing, ...sessionIds])
-  ];
+    const runtime = {
+      startedAt: Date.now(),
+      ready: false,
+      lastError: null,
+      mode: modeState.mode || config.botMode,
+      prefix: modeState.prefix || config.prefix,
+      botName: config.botName
+    };
 
-  for (const sessionId of targets) {
-    await manager.createSession(sessionId, {
-      onMessage: async (sock, msg, activeId) => {
-        try {
-          await handleMessage(
-            sock,
-            msg,
-            commands,
-            {
-              ...runtime,
-              sessionId: activeId
-            },
-            config
-          );
-        } catch (err) {
-          handleSocketError(
-            `session:${activeId}`,
-            err
-          );
+    const handlers = {
+      onConnected: (sessionId) => {
+        console.log(`[BOT] Session connected: ${sessionId}`);
+      },
+      onLoggedOut: async (sessionId) => {
+        console.log(`[BOT] Session logged out: ${sessionId}`);
+        if (typeof sessionManager.closeSession === "function") {
+          await sessionManager.closeSession(sessionId, { removeAuth: true }).catch(() => {});
+        }
+      },
+      onMessages: async (sessionId, sock, payload) => {
+        const list = Array.isArray(payload?.messages) ? payload.messages : [];
+        for (const msg of list) {
+          try {
+            await handleMessage(sock, msg, commands, { ...runtime, sessionId }, config);
+          } catch (err) {
+            console.error(`[MSG ERROR] ${sessionId}:`, err?.message || err);
+          }
         }
       }
-    });
-  }
+    };
 
-  return {
-    manager,
-    commands,
-    runtime
-  };
+    try {
+      if (typeof sessionManager.restoreSavedSessions === "function") {
+        await sessionManager.restoreSavedSessions(handlers);
+      }
+      runtime.ready = true;
+      runtime.lastError = null;
+    } catch (err) {
+      runtime.ready = false;
+      runtime.lastError = err?.message || String(err);
+      console.error("[MAIN] Session restore failed:", runtime.lastError);
+    }
+
+    cachedRuntime = { runtime, sessionManager, commands, handlers, config, dirs };
+    return cachedRuntime;
+  })();
+
+  try {
+    return await bootPromise;
+  } finally {
+    bootPromise = null;
+  }
 }
 
 module.exports = {
-  startBot
+  startBot,
+  ensureBaseDirs,
+  sanitizeSessionId,
+  normalizePhone,
+  getRuntime: () => cachedRuntime
 };
