@@ -1,6 +1,8 @@
 const config = require("../config");
 const { getPoolForCategory, pickRandomItem, sendVoiceSafe } = require("../lib/voiceHelper");
 
+const DEFAULT_CHANNEL_URL = "https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22";
+
 let lastOwnerVoice = "";
 
 module.exports = {
@@ -19,7 +21,11 @@ module.exports = {
       config.ownerContact ||
       process.env.OWNER_NUMBER ||
       "SET_OWNER_NUMBER_IN_RAILWAY_ENV";
-    const channelUrl = config.channelUrl || process.env.CHANNEL_URL || "Not set";
+    const channelUrl = (
+      config.channelUrl ||
+      process.env.CHANNEL_URL ||
+      DEFAULT_CHANNEL_URL
+    ).trim();
     const groupUrl = process.env.GROUP_URL || process.env.GROUP_LINK || "Not set";
 
     const text = [
@@ -38,7 +44,7 @@ module.exports = {
       lastOwnerVoice = voice;
       const ok = await sendVoiceSafe(sock, jid, msg, voice, { ptt: true });
       if (!ok) {
-        await sock.sendMessage(jid, { text: "⚠️ Owner وائس بھیجنے میں مسئلہ آیا۔" }, { quoted: msg });
+        await sock.sendMessage(jid, { text: "⚠️ Owner वॉइस भेजने में समस्या आई।" }, { quoted: msg });
       }
     }
   }
