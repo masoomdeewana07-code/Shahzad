@@ -38,11 +38,7 @@ module.exports = {
       const buf = await fetchBuffer(movieUrl);
       await sock.sendMessage(
         jid,
-        {
-          video: buf,
-          mimetype: "video/mp4",
-          caption: data?.title || title
-        },
+        { video: buf, mimetype: "video/mp4", caption: data?.title || title },
         { quoted: msg }
       );
     } catch (err) {
