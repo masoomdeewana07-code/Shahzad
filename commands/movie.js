@@ -6,8 +6,10 @@ module.exports = {
   category: "media",
   description: "Search and send movie video file",
 
-  async execute(sock, msg, ctx) {
+  async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
+    if (!jid) return;
+
     const title = String(ctx?.argsText || (ctx?.args || []).join(" ") || "").trim();
     if (!title) {
       await sock.sendMessage(jid, { text: "استعمال: `.movie مووی کا نام`" }, { quoted: msg });
@@ -27,7 +29,7 @@ module.exports = {
     try {
       const sep = apiBase.includes("?") ? "&" : "?";
       const data = await fetchJson(`${apiBase}${sep}type=movie&q=${encodeURIComponent(title)}`);
-      const movieUrl = data?.movieUrl || data?.videoUrl || data?.url;
+      const movieUrl = data?.movieUrl || data?.videoUrl || data?.url || data?.result?.video;
       if (!movieUrl) {
         await sock.sendMessage(jid, { text: "اس نام کی مووی نہیں ملی۔" }, { quoted: msg });
         return;
@@ -44,7 +46,7 @@ module.exports = {
         { quoted: msg }
       );
     } catch (err) {
-      await sock.sendMessage(jid, { text: `مووی نہیں بھیجی جا سکی: ${err.message}` }, { quoted: msg });
+      await sock.sendMessage(jid, { text: `مووی نہیں بھیجی جا سکی: ${err?.message || err}` }, { quoted: msg });
     }
   }
 };
