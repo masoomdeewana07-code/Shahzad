@@ -4,6 +4,13 @@ const database = require("../lib/database");
 const { isOwner } = require("../lib/permissions");
 const mediaHandlers = require("./media");
 
+let botControl = null;
+try {
+  botControl = require("../lib/botControl");
+} catch (_) {
+  botControl = null;
+}
+
 let textLib = null;
 try {
   textLib = require("../lib/text");
@@ -27,7 +34,6 @@ try {
 
 // A-Z Command Emojis & Aliases Map
 const DEFAULT_COMMAND_EMOJIS = {
-  // A
   aconv: "🎧",
   admin: "👑",
   alive: "✅",
@@ -36,34 +42,20 @@ const DEFAULT_COMMAND_EMOJIS = {
   audioconvert: "🎧",
   audiosticker: "🎧",
   autoreact: "😎",
-
-  // C
   calc: "🧮",
   coin: "🪙",
   creator: "👑",
-
-  // D
   dice: "🎲",
   dp: "🖼️",
-
-  // F
   fb: "📘",
   film: "🎥",
-
-  // H
   help: "📜",
-
-  // I
   ig: "📸",
   img: "🖼️",
   insta: "📸",
-
-  // L
   list: "📜",
   lo: "❤️",
   love: "❤️",
-
-  // M
   m: "📜",
   me: "🎙️",
   menu: "📜",
@@ -71,12 +63,8 @@ const DEFAULT_COMMAND_EMOJIS = {
   movie: "🎥",
   mp3: "🎧",
   myvoice: "🎙️",
-
-  // O
   open: "🔓",
   owner: "👑",
-
-  // P
   photo: "🖼️",
   ping: "🏓",
   play: "🎵",
@@ -84,13 +72,9 @@ const DEFAULT_COMMAND_EMOJIS = {
   playvideo: "🎬",
   private: "🔒",
   public: "🌍",
-
-  // R
   react: "😎",
   rvo: "🔓",
   rx: "😎",
-
-  // S
   s: "🎨",
   searchyt: "🔎",
   simage: "🎨",
@@ -103,32 +87,24 @@ const DEFAULT_COMMAND_EMOJIS = {
   sticker: "🎨",
   stickervideo: "🎞️",
   sv: "🎞️",
-
-  // T
   time: "🕒",
   tiktok: "🎵",
   toaudio: "🎧",
   tomp3: "🎧",
   tt: "🎵",
   tts: "🗣️",
-
-  // V
   video: "🎬",
   videoaudio: "🎧",
   viewonce: "🔓",
   voice: "🎙️",
   vv: "🔓",
-
-  // Y
   yt: "▶️",
   ytmp4: "🎬",
   yts: "🔎",
   ytsearch: "🔎"
 };
 
-// Primary + Alias Lookup for A-Z Commands
 const COMMAND_ALIAS_MAP = {
-  // Menu & Info
   m: "menu",
   help: "menu",
   list: "menu",
@@ -137,8 +113,6 @@ const COMMAND_ALIAS_MAP = {
   lo: "love",
   voice: "me",
   myvoice: "me",
-
-  // Stickers & Media Conversion
   s: "sticker",
   simage: "sticker",
   stickervideo: "sticker",
@@ -152,27 +126,19 @@ const COMMAND_ALIAS_MAP = {
   audiosticker: "tomp3",
   videoaudio: "tomp3",
   aconv: "audioconvert",
-
-  // View Once
   viewonce: "vv",
   rvo: "vv",
   open: "vv",
-
-  // Audio / Video / Movie Downloads
   song: "play",
   playaudio: "play",
   audio: "play",
   playvideo: "video",
   ytmp4: "video",
   film: "movie",
-
-  // Search & Social
   ytsearch: "yts",
   searchyt: "yts",
   insta: "ig",
   tt: "tiktok",
-
-  // Photo / Utility / Mode / React
   img: "photo",
   dp: "photo",
   botmode: "mode",
@@ -201,6 +167,10 @@ function writeSettingsDb(data) {
 }
 
 function readCurrentMode(fallbackMode) {
+  if (botControl && typeof botControl.ensureControlStore === "function") {
+    const store = botControl.ensureControlStore();
+    if (store?.mode) return store.mode;
+  }
   if (typeof modeStore.getMode === "function") {
     return modeStore.getMode();
   }
@@ -249,7 +219,6 @@ function checkOwner(msg, senderJid, sock, cfg) {
 }
 
 function normalizeCommandAndArgs(withoutPrefix) {
-  // Multi-word aliases first
   if (/^sound\s+sticker\b/i.test(withoutPrefix)) {
     const rest = withoutPrefix.replace(/^sound\s+sticker\b/i, "").trim();
     return { cmdName: "ssticker", args: rest ? rest.split(/\s+/) : [] };
@@ -329,15 +298,9 @@ function setReactSettings(sessionId, patch) {
 }
 
 function pickCommandEmoji(cmdName, command, reactCfg) {
-  if (reactCfg.mode === "fixed") {
-    return reactCfg.emoji || "⚡";
-  }
-  if (reactCfg.customMap && reactCfg.customMap[cmdName]) {
-    return reactCfg.customMap[cmdName];
-  }
-  if (DEFAULT_COMMAND_EMOJIS[cmdName]) {
-    return DEFAULT_COMMAND_EMOJIS[cmdName];
-  }
+  if (reactCfg.mode === "fixed") return reactCfg.emoji || "⚡";
+  if (reactCfg.customMap && reactCfg.customMap[cmdName]) return reactCfg.customMap[cmdName];
+  if (DEFAULT_COMMAND_EMOJIS[cmdName]) return DEFAULT_COMMAND_EMOJIS[cmdName];
 
   const category = (command?.category || "").toLowerCase();
   if (category.includes("sticker")) return "🎨";
@@ -348,6 +311,22 @@ function pickCommandEmoji(cmdName, command, reactCfg) {
   if (category.includes("group")) return "👥";
 
   return reactCfg.emoji || "⚡";
+}
+
+async function runCommandSafely(command, cmdName, prefix, sock, msg, ctx) {
+  if (!command || typeof command.execute !== "function") return;
+  try {
+    await command.execute(sock, msg, ctx);
+  } catch (err) {
+    console.error(`[CMD ERROR] ${cmdName}:`, err?.message || err);
+    try {
+      await sock.sendMessage(
+        ctx.jid,
+        { text: `⚠️ *${prefix}${cmdName}* چلانے میں مسئلہ آیا: ${err?.message || err}` },
+        { quoted: msg }
+      );
+    } catch (_) {}
+  }
 }
 
 async function handleMessage(sock, msg, commands, runtime, config = baseConfig) {
@@ -376,15 +355,16 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
   const { cmdName, args } = normalizeCommandAndArgs(withoutPrefix);
   if (!cmdName) return;
 
-  const isModeCmd = ["mode", "public", "private"].includes(cmdName);
-  if (currentMode === "private" && !owner && !isModeCmd) {
-    return;
-  }
-
   const command = resolveCommand(commands, cmdName);
   if (!command) return;
 
-  if (command.ownerOnly && !owner) {
+  if (command.ownerOnly && !owner) return;
+
+  const isModeCmd = ["mode", "public", "private", "ctrl", "repair"].includes(cmdName);
+  if (!isModeCmd && botControl && typeof botControl.isCommandAllowed === "function") {
+    const gate = botControl.isCommandAllowed(cmdName, owner);
+    if (!gate.allowed) return;
+  } else if (currentMode === "private" && !owner && !isModeCmd) {
     return;
   }
 
@@ -392,9 +372,7 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
   if (reactCfg.enabled) {
     const chosenEmoji = pickCommandEmoji(cmdName, command, reactCfg);
     try {
-      await sock.sendMessage(jid, {
-        react: { text: chosenEmoji, key: msg.key }
-      });
+      await sock.sendMessage(jid, { react: { text: chosenEmoji, key: msg.key } });
     } catch (_) {}
   }
 
@@ -424,6 +402,7 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     media,
     runtime,
     commands,
+    registry: commands,
     downloadMedia: async () => {
       if (mediaHandlers?.downloadTarget) {
         const res = await mediaHandlers.downloadTarget(msg).catch(() => null);
@@ -443,24 +422,7 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     config: cfg
   };
 
-  if (typeof command.execute === "function") {
-    try {
-      if (command.execute.length >= 2) {
-        await command.execute(sock, msg, ctx);
-      } else {
-        await command.execute(ctx);
-      }
-    } catch (err) {
-      console.error(`[CMD ERROR] ${cmdName}:`, err?.message || err);
-      try {
-        await sock.sendMessage(
-          jid,
-          { text: `⚠️ *${prefix}${cmdName}* چلانے میں مسئلہ آیا: ${err?.message || err}` },
-          { quoted: msg }
-        );
-      } catch (_) {}
-    }
-  }
+  await runCommandSafely(command, cmdName, prefix, sock, msg, ctx);
 }
 
 module.exports = {
