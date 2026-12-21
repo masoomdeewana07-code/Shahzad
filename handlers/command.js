@@ -2,14 +2,15 @@ const fs = require("fs");
 const path = require("path");
 
 function loadCommands(dir, state = null) {
-  const registry = state && typeof state === "object" && state.commands instanceof Map
-    ? state
-    : {
-        commands: new Map(),
-        aliases: new Map(),
-        primaryCount: 0,
-        errors: []
-      };
+  const registry =
+    state && typeof state === "object" && state.commands instanceof Map
+      ? state
+      : {
+          commands: new Map(),
+          aliases: new Map(),
+          primaryCount: 0,
+          errors: []
+        };
 
   if (!dir || !fs.existsSync(dir)) {
     return registry;
