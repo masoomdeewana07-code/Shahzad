@@ -92,7 +92,7 @@ async function startBot(options = {}) {
         dataDir: dirs.dataDir,
         tempDir: dirs.tempDir,
         maxSessions: config.maxSessions,
-        secret: config.sessionIdSecret
+        pairingCodeTtlSeconds: config.pairingCodeTtlSeconds
       });
 
     const runtime = {
@@ -111,7 +111,7 @@ async function startBot(options = {}) {
       onLoggedOut: async (sessionId) => {
         console.log(`[BOT] Session logged out: ${sessionId}`);
         if (typeof sessionManager.closeSession === "function") {
-          await sessionManager.closeSession(sessionId, { removeAuth: true }).catch(() => {});
+          await sessionManager.closeSession(sessionId, true).catch(() => {});
         }
       },
       onMessages: async (sessionId, sock, payload) => {
