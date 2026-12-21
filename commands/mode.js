@@ -1,157 +1,75 @@
 const fs = require("fs");
 const path = require("path");
-const baseConfig = require("./config");
+const config = require("./config");
 const modeStore = require("./lib/modeStore");
-const { SessionManager } = require("./lib/sessionManager");
+const { SessionManager, sanitizeSessionId, normalizePhone } = require("./lib/sessionManager");
 const { loadCommands } = require("./handlers/commands");
 const { handleMessage } = require("./handlers/message");
 
-let commandHandlerMod = null;
-try {
-  commandHandlerMod = require("./handlers/command");
-} catch (_) {
-  commandHandlerMod = null;
-}
+function ensureBaseDirs(cfg = config) {
+  const dirs = {
+    sessionsDir: cfg.sessionsDir || path.resolve(__dirname, "session"),
+    dataDir: cfg.dataDir || path.resolve(__dirname, "database"),
+    tempDir: cfg.tempDir || path.resolve(__dirname, "temp"),
+    publicDir: cfg.publicDir || path.resolve(__dirname, "web/public")
+  };
 
-function toSafeAbsPath(value, fallbackRelative) {
-  const raw =
-    typeof value === "string" && value.trim().length > 0
-      ? value.trim()
-      : fallbackRelative;
-  return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(__dirname, raw);
-}
-
-function resolveDirs(cfg = baseConfig) {
-  const c = cfg && typeof cfg === "object" ? cfg : {};
-  const sessionDir = toSafeAbsPath(
-    c.sessionsDir ?? c.sessionDir ?? process.env.SESSION_DIR,
-    "./session"
-  );
-  const dataDir = toSafeAbsPath(
-    c.dataDir ?? c.databaseDir ?? process.env.DATA_DIR,
-    "./database"
-  );
-  const tempDir = toSafeAbsPath(
-    c.tempDir ?? process.env.TEMP_DIR,
-    "./temp"
-  );
-
-  return { sessionDir, dataDir, tempDir };
-}
-
-function ensureBaseDirs(cfg = baseConfig) {
-  const dirs = resolveDirs(cfg);
-  const list = [dirs.sessionDir, dirs.dataDir, dirs.tempDir];
-
-  for (const dir of list) {
-    if (typeof dir !== "string" || !dir) continue;
-    if (!fs.existsSync(dir)) {
+  for (const dir of Object.values(dirs)) {
+    if (typeof dir === "string" && dir.length > 0) {
       fs.mkdirSync(dir, { recursive: true });
     }
   }
-
   return dirs;
-}
-
-function buildCombinedCommands() {
-  const commandsDir = path.resolve(__dirname, "commands");
-  const loaded = loadCommands(commandsDir);
-  const registry =
-    typeof commandHandlerMod?.createCommandRegistry === "function"
-      ? commandHandlerMod.createCommandRegistry()
-      : null;
-
-  const commandsMap = new Map();
-
-  if (registry?.commands instanceof Map) {
-    for (const [k, v] of registry.commands.entries()) {
-      commandsMap.set(k, v);
-    }
-    if (registry.aliases instanceof Map) {
-      for (const [alias, primary] of registry.aliases.entries()) {
-        const cmd = registry.commands.get(primary);
-        if (cmd && !commandsMap.has(alias)) {
-          commandsMap.set(alias, cmd);
-        }
-      }
-    }
-  }
-
-  if (loaded?.commands instanceof Map) {
-    for (const [k, v] of loaded.commands.entries()) {
-      commandsMap.set(k, v);
-    }
-    if (loaded.aliases instanceof Map) {
-      for (const [alias, primary] of loaded.aliases.entries()) {
-        const cmd = loaded.commands.get(primary);
-        if (cmd && !commandsMap.has(alias)) {
-          commandsMap.set(alias, cmd);
-        }
-      }
-    }
-  }
-
-  const totalPrimaryCount =
-    typeof registry?.count === "number"
-      ? registry.count
-      : loaded?.primaryCount || commandsMap.size;
-
-  return {
-    commandsMap,
-    registry,
-    loadedCount: loaded?.primaryCount || 0,
-    totalPrimaryCount
-  };
 }
 
 let cachedRuntime = null;
 let bootPromise = null;
 
-async function startBot() {
+async function startBot(options = {}) {
   if (cachedRuntime) return cachedRuntime;
   if (bootPromise) return bootPromise;
 
   bootPromise = (async () => {
-    const dirs = ensureBaseDirs(baseConfig);
+    const dirs = ensureBaseDirs(config);
+    const modeState = typeof modeStore.getState === "function" ? modeStore.getState() : { mode: config.botMode, prefix: config.prefix };
 
-    const state =
-      typeof modeStore?.getState === "function"
-        ? modeStore.getState()
-        : { mode: "public", prefix: "." };
+    const commandsDir = path.resolve(__dirname, "commands");
+    const commands = typeof loadCommands === "function" ? loadCommands(commandsDir) : new Map();
+
+    const sessionManager =
+      options.sessionManager ||
+      new SessionManager({
+        sessionsDir: dirs.sessionsDir,
+        dataDir: dirs.dataDir,
+        tempDir: dirs.tempDir,
+        maxSessions: config.maxSessions,
+        secret: config.sessionIdSecret
+      });
 
     const runtime = {
-      mode: state.mode || baseConfig.botMode || baseConfig.mode || "public",
-      prefix: state.prefix || baseConfig.prefix || ".",
-      sessionId: "default",
-      dirs
+      startedAt: Date.now(),
+      ready: false,
+      lastError: null,
+      mode: modeState.mode || config.botMode,
+      prefix: modeState.prefix || config.prefix,
+      botName: config.botName
     };
-
-    const { commandsMap, registry, totalPrimaryCount } = buildCombinedCommands();
-
-    const sessionManager = new SessionManager({
-      sessionsDir: dirs.sessionDir,
-      dataDir: dirs.dataDir,
-      tempDir: dirs.tempDir
-    });
 
     const handlers = {
       onConnected: (sessionId) => {
-        console.log(`[BOT] ${baseConfig.botName || "SHAHZAD MD"} connected session: ${sessionId}`);
+        console.log(`[BOT] Session connected: ${sessionId}`);
       },
-      onLoggedOut: (sessionId) => {
-        console.log(`[BOT] Session logged out & cleaned: ${sessionId}`);
+      onLoggedOut: async (sessionId) => {
+        console.log(`[BOT] Session logged out: ${sessionId}`);
+        if (typeof sessionManager.closeSession === "function") {
+          await sessionManager.closeSession(sessionId, { removeAuth: true }).catch(() => {});
+        }
       },
       onMessages: async (sessionId, sock, payload) => {
-        const messages = Array.isArray(payload?.messages) ? payload.messages : [];
-        for (const msg of messages) {
+        const list = Array.isArray(payload?.messages) ? payload.messages : [];
+        for (const msg of list) {
           try {
-            await handleMessage(
-              sock,
-              msg,
-              registry || commandsMap,
-              { ...runtime, sessionId },
-              baseConfig
-            );
+            await handleMessage(sock, msg, commands, { ...runtime, sessionId }, config);
           } catch (err) {
             console.error(`[MSG ERROR] ${sessionId}:`, err?.message || err);
           }
@@ -159,25 +77,19 @@ async function startBot() {
       }
     };
 
-    let restored = [];
-    if (typeof sessionManager.restoreSavedSessions === "function") {
-      restored = await sessionManager.restoreSavedSessions(handlers);
+    try {
+      if (typeof sessionManager.restoreSavedSessions === "function") {
+        await sessionManager.restoreSavedSessions(handlers);
+      }
+      runtime.ready = true;
+      runtime.lastError = null;
+    } catch (err) {
+      runtime.ready = false;
+      runtime.lastError = err?.message || String(err);
+      console.error("[MAIN] Session restore failed:", runtime.lastError);
     }
 
-    console.log(
-      `[MAIN] ${baseConfig.botName || "SHAHZAD MD"} ready | Commands: ${totalPrimaryCount} | Restored sessions: ${Array.isArray(restored) ? restored.length : 0}`
-    );
-
-    cachedRuntime = {
-      config: baseConfig,
-      runtime,
-      sessionManager,
-      commands: commandsMap,
-      registry,
-      handlers,
-      dirs
-    };
-
+    cachedRuntime = { runtime, sessionManager, commands, handlers, config, dirs };
     return cachedRuntime;
   })();
 
@@ -190,13 +102,8 @@ async function startBot() {
 
 module.exports = {
   startBot,
-  init: startBot,
   ensureBaseDirs,
-  resolveDirs,
-  get sessionManager() {
-    return cachedRuntime?.sessionManager || null;
-  },
-  get handlers() {
-    return cachedRuntime?.handlers || {};
-  }
+  sanitizeSessionId,
+  normalizePhone,
+  getRuntime: () => cachedRuntime
 };
