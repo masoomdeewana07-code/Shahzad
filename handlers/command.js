@@ -17,7 +17,13 @@ function loadCommands(dir, state = null) {
   }
 
   const rootDir = path.resolve(dir);
-  const entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  let entries = [];
+  try {
+    entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch (err) {
+    registry.errors.push({ file: rootDir, error: err?.message || String(err) });
+    return registry;
+  }
 
   for (const entry of entries) {
     const fullPath = path.join(rootDir, entry.name);
@@ -70,7 +76,7 @@ function loadCommands(dir, state = null) {
       }
 
       registry.commands.set(name, normalized);
-      registry.primaryCount += 1;
+      registry.primaryCount = registry.commands.size;
     } catch (err) {
       const msg = err?.message || String(err);
       registry.errors.push({ file: fullPath, error: msg });
@@ -78,6 +84,7 @@ function loadCommands(dir, state = null) {
     }
   }
 
+  registry.primaryCount = registry.commands.size;
   return registry;
 }
 
