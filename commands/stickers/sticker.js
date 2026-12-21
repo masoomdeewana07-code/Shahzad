@@ -8,9 +8,9 @@ const {
 
 module.exports = {
   name: "sticker",
-  aliases: ["s", "simage", "ssticker", "soundsticker", "as"],
+  aliases: ["s", "simage", "ssticker", "soundsticker", "as", "stickervideo", "sv"],
   category: "media",
-  description: "Create image/video stickers and 30s sound stickers with fallback",
+  description: "Create image stickers, video stickers, and sound stickers",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
@@ -23,7 +23,7 @@ module.exports = {
     if (!mediaInfo) {
       await sock.sendMessage(
         jid,
-        { text: "تصویر، ویڈیو، یا آڈیو بھیجیں یا اس کو ریپلائی کر کے `.sticker` یا `.ssticker` لکھیں۔" },
+        { text: "تصویر یا ویڈیو بھیجیں یا اس کو ریپلائی کر کے `.sticker` / `.s` لکھیں۔" },
         { quoted: msg }
       );
       return;
@@ -47,7 +47,7 @@ module.exports = {
       let stickerBuf = null;
 
       if (mediaInfo.type === "video") {
-        stickerBuf = await videoToWebpSticker(rawBuffer, 10).catch(() => null);
+        stickerBuf = await videoToWebpSticker(rawBuffer, 8).catch(() => null);
       } else if (mediaInfo.type === "image" || mediaInfo.type === "sticker") {
         stickerBuf = await imageToWebpSticker(rawBuffer).catch(() => null);
       }
@@ -60,9 +60,7 @@ module.exports = {
             { quoted: msg }
           );
           return;
-        } catch (_) {
-          // Fallback when client/Baileys does not accept combined sound sticker
-        }
+        } catch {}
       }
 
       if (stickerBuf) {
@@ -71,7 +69,7 @@ module.exports = {
       if (soundBuf) {
         await sock.sendMessage(jid, { audio: soundBuf, mimetype: "audio/ogg; codecs=opus", ptt: false }, { quoted: msg });
       } else {
-        await sock.sendMessage(jid, { text: "آڈیو/وائس نہیں نکل سکی (ffmpeg چیک کریں)۔" }, { quoted: msg });
+        await sock.sendMessage(jid, { text: "آڈیو/وائس نہیں نکل سکی۔" }, { quoted: msg });
       }
       return;
     }
@@ -79,8 +77,9 @@ module.exports = {
     try {
       const webp =
         mediaInfo.type === "video"
-          ? await videoToWebpSticker(rawBuffer, 10)
+          ? await videoToWebpSticker(rawBuffer, 8)
           : await imageToWebpSticker(rawBuffer);
+
       await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
     } catch (err) {
       await sock.sendMessage(jid, { text: `اسٹیکر نہیں بن سکا: ${err?.message || err}` }, { quoted: msg });
