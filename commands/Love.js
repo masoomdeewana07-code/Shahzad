@@ -1,7 +1,9 @@
+const fs = require("fs");
+const path = require("path");
+const config = require("../config");
 const { getPoolForCategory, pickRandomItem, sendVoiceSafe } = require("../lib/voiceHelper");
 
-// Yahan apni asal file ka naam (maslan "AUD-xxxx.opus") ya direct URL rakhein
-const KYC_VOICE_FILE = process.env.LO_AUDIO_URL || process.env.KYC_AUDIO_FILE || "";
+const TARGET_VOICE_FILE = "AUD-20261221-WA0035.opus";
 
 const LOVE_POETRY = [
   "تم ملے ہو تو یہ احساس ہوا ہے مجھ کو\nمیری ہر سانس میں بس تیرا ہی چہرہ ہے کہیں",
@@ -33,12 +35,34 @@ function extractTarget(msg, ctx = {}) {
   return { jid: participant, number: cleanNumber };
 }
 
+function resolveTargetVoice() {
+  const rootDir = config.rootDir || process.cwd();
+  const candidates = [
+    path.resolve(rootDir, "assets/audio", TARGET_VOICE_FILE),
+    path.resolve(process.cwd(), "assets/audio", TARGET_VOICE_FILE)
+  ];
+
+  for (const filePath of candidates) {
+    if (fs.existsSync(filePath)) return filePath;
+  }
+
+  if (process.env.LO_AUDIO_URL) {
+    return String(process.env.LO_AUDIO_URL).trim();
+  }
+
+  if (process.env.AUDIO_BASE_URL) {
+    return `${String(process.env.AUDIO_BASE_URL).replace(/\/+$/, "")}/${encodeURIComponent(TARGET_VOICE_FILE)}`;
+  }
+
+  return null;
+}
+
 module.exports = {
   name: "love",
   aliases: ["lo"],
   category: "fun",
   usage: ".love (reply to someone)",
-  description: "Mention replied user with romantic poetry and send voice note",
+  description: "Mention replied user with romantic poetry and send AUD-20261221-WA0035.opus voice note",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
@@ -64,7 +88,9 @@ module.exports = {
 
     await sock.sendMessage(jid, payload, { quoted: msg });
 
-    const voiceSource = KYC_VOICE_FILE || pickRandomItem(getPoolForCategory("lo") || [], lastVoice);
+    const voiceSource =
+      resolveTargetVoice() || pickRandomItem(getPoolForCategory("lo") || [], lastVoice);
+
     if (voiceSource) {
       lastVoice = voiceSource;
       await sendVoiceSafe(sock, jid, msg, voiceSource, { ptt: true });
