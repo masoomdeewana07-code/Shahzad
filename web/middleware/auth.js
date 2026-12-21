@@ -25,4 +25,5 @@ function ownerAuth(req, res, next) {
   return next();
 }
 
-module.exports = { ownerAuth };
+module.exports = ownerAuth;
+module.exports.ownerAuth = ownerAuth;
