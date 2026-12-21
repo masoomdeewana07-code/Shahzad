@@ -12,7 +12,7 @@ module.exports = {
   category: "media",
   description: "Create image/video stickers and 30s sound stickers with fallback",
 
-  async execute(sock, msg, ctx) {
+  async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
@@ -33,7 +33,7 @@ module.exports = {
     try {
       rawBuffer = await downloadMediaBuffer(mediaInfo);
     } catch (err) {
-      await sock.sendMessage(jid, { text: `میڈیا ڈاؤن لوڈ نہیں ہو سکا: ${err.message}` }, { quoted: msg });
+      await sock.sendMessage(jid, { text: `میڈیا ڈاؤن لوڈ نہیں ہو سکا: ${err?.message || err}` }, { quoted: msg });
       return;
     }
 
@@ -45,9 +45,10 @@ module.exports = {
     if (isSoundMode) {
       const soundBuf = await extractSoundClip(rawBuffer, mediaInfo.type === "video", 30).catch(() => null);
       let stickerBuf = null;
+
       if (mediaInfo.type === "video") {
         stickerBuf = await videoToWebpSticker(rawBuffer, 10).catch(() => null);
-      } else if (mediaInfo.type === "image") {
+      } else if (mediaInfo.type === "image" || mediaInfo.type === "sticker") {
         stickerBuf = await imageToWebpSticker(rawBuffer).catch(() => null);
       }
 
@@ -60,7 +61,7 @@ module.exports = {
           );
           return;
         } catch (_) {
-          // Baileys 6.7.24 fallback: send sticker and 30s audio separately
+          // Fallback when client/Baileys does not accept combined sound sticker
         }
       }
 
@@ -82,7 +83,7 @@ module.exports = {
           : await imageToWebpSticker(rawBuffer);
       await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
     } catch (err) {
-      await sock.sendMessage(jid, { text: `اسٹیکر نہیں بن سکا: ${err.message}` }, { quoted: msg });
+      await sock.sendMessage(jid, { text: `اسٹیکر نہیں بن سکا: ${err?.message || err}` }, { quoted: msg });
     }
   }
 };
