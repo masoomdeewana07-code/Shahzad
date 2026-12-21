@@ -1,13 +1,15 @@
 const config = require("../config");
 const { getPoolForCategory, pickRandomItem, sendVoiceSafe } = require("../lib/voiceHelper");
 
+let lastOwnerVoice = "";
+
 module.exports = {
   name: "owner",
   aliases: ["admin", "creator"],
   category: "owner",
   description: "Show owner info, channel/group links, and voice note",
 
-  async execute(sock, msg, ctx) {
+  async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
@@ -31,9 +33,13 @@ module.exports = {
     await sock.sendMessage(jid, { text }, { quoted: msg });
 
     const pool = getPoolForCategory("owner");
-    const voice = pickRandomItem(pool);
+    const voice = pickRandomItem(pool, lastOwnerVoice);
     if (voice) {
-      await sendVoiceSafe(sock, jid, msg, voice, { ptt: true });
+      lastOwnerVoice = voice;
+      const ok = await sendVoiceSafe(sock, jid, msg, voice, { ptt: true });
+      if (!ok) {
+        await sock.sendMessage(jid, { text: "⚠️ Owner وائس بھیجنے میں مسئلہ آیا۔" }, { quoted: msg });
+      }
     }
   }
 };
