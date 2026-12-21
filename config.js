@@ -2,9 +2,9 @@ const path = require("path");
 
 const ROOT_DIR = __dirname;
 
-function abs(relOrAbs) {
-  if (!relOrAbs) return ROOT_DIR;
-  return path.isAbsolute(relOrAbs) ? path.normalize(relOrAbs) : path.resolve(ROOT_DIR, relOrAbs);
+function abs(relOrAbs, fallback) {
+  const chosen = typeof relOrAbs === "string" && relOrAbs.trim() ? relOrAbs.trim() : fallback;
+  return path.isAbsolute(chosen) ? path.normalize(chosen) : path.resolve(ROOT_DIR, chosen);
 }
 
 function parseList(val) {
@@ -13,29 +13,52 @@ function parseList(val) {
   return [];
 }
 
-const ownerNumbers = parseList(process.env.OWNER_NUMBERS || process.env.OWNER_NUMBER || "923067293211");
+const sessionsDir = abs(process.env.SESSION_DIR || process.env.SESSIONS_DIR, "./session");
+const dataDir = abs(process.env.DB_DIR || process.env.DATA_DIR, "./database");
+const tempDir = abs(process.env.TEMP_DIR, "./temp");
+const publicDir = abs(process.env.PUBLIC_DIR, "./web/public");
+
+const ownerNumbers = parseList(
+  process.env.OWNER_NUMBERS || process.env.OWNER_NUMBER || process.env.BOT_NUMBER || "923067293211"
+);
 
 module.exports = {
   rootDir: ROOT_DIR,
   port: Number(process.env.PORT || 8080),
   host: process.env.HOST || "0.0.0.0",
 
-  sessionsDir: abs(process.env.SESSIONS_DIR || "./session"),
-  dataDir: abs(process.env.DATA_DIR || "./database"),
-  tempDir: abs(process.env.TEMP_DIR || "./temp"),
-  publicDir: abs(process.env.PUBLIC_DIR || "./web/public"),
+  sessionsDir,
+  sessionDir: sessionsDir,
+  dataDir,
+  dbDir: dataDir,
+  tempDir,
+  publicDir,
 
-  maxSessions: Number(process.env.MAX_SESSIONS || 25),
-  pairingCodeTtlSeconds: Number(process.env.PAIRING_CODE_TTL_SECONDS || 120),
-  rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60000),
-  phonePairLimit: Number(process.env.PHONE_PAIR_LIMIT || 3),
+  logLevel: process.env.LOG_LEVEL || "info",
+  maxMediaMb: Number(process.env.MAX_MEDIA_MB || 64),
+
+  panelUser: process.env.PANEL_USER || "admin",
+  panelPass: process.env.PANEL_PASS || "change_this_strong_password",
+
+  maxSessions: Number(process.env.MAX_SESSIONS || 1000),
+  pairingCodeTtlSeconds: Number(process.env.PAIRING_CODE_TTL_SECONDS || 300),
+  rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 900000),
+  rateLimitMax: Number(process.env.RATE_LIMIT_MAX || 30),
+  phonePairLimit: Number(process.env.PHONE_PAIR_LIMIT || 5),
   sessionIdSecret: process.env.SESSION_ID_SECRET || "",
 
   botName: process.env.BOT_NAME || "SHAHZAD MD",
-  ownerName: process.env.OWNER_NAME || "SHAHZAD ZAKHMI 007",
+  ownerName: process.env.OWNER_NAME || "SHAHZAD ZAKHMI",
+  ownerContact: process.env.OWNER_CONTACT || "03067293211",
+  botNumber: process.env.BOT_NUMBER || "923067293211",
   ownerNumbers,
   prefix: process.env.PREFIX || ".",
   botMode: (process.env.BOT_MODE || "public").toLowerCase(),
   timezone: process.env.TIMEZONE || "Asia/Karachi",
-  channelUrl: process.env.CHANNEL_URL || ""
+  channelName: process.env.CHANNEL_NAME || "Shahzad Zakhmi",
+  channelJid: process.env.CHANNEL_JID || "120363412390960714@newsletter",
+  channelUrl: process.env.CHANNEL_URL || "https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22",
+  menuImageUrl:
+    process.env.MENU_IMAGE_URL ||
+    "https://raw.githubusercontent.com/masoomdeewana07-code/Shahzad/refs/heads/master/design_02_panel_2.png"
 };
