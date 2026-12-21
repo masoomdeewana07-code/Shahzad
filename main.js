@@ -3,8 +3,53 @@ const path = require("path");
 const config = require("./config");
 const modeStore = require("./lib/modeStore");
 const { SessionManager, sanitizeSessionId, normalizePhone } = require("./lib/sessionManager");
-const { loadCommands } = require("./handlers/commands");
 const { handleMessage } = require("./handlers/message");
+
+function loadCommandsFallback(commandsDir) {
+  const map = new Map();
+  if (!fs.existsSync(commandsDir)) return map;
+
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile() && entry.name.endsWith(".js")) {
+        try {
+          const mod = require(full);
+          const cmd = mod?.default || mod;
+          if (cmd?.name && typeof cmd.execute === "function") {
+            const key = String(cmd.name).trim().toLowerCase();
+            if (!map.has(key)) map.set(key, cmd);
+          }
+        } catch (err) {
+          console.warn(`[CMD SKIP] ${full}:`, err?.message || err);
+        }
+      }
+    }
+  };
+
+  walk(commandsDir);
+  return map;
+}
+
+function resolveCommandLoader() {
+  for (const rel of ["./handlers/commands", "./handlers/command"]) {
+    try {
+      const mod = require(rel);
+      if (typeof mod?.loadCommands === "function") return mod.loadCommands;
+      if (typeof mod === "function") return mod;
+      if (typeof mod?.createCommandRegistry === "function") {
+        return () => mod.createCommandRegistry();
+      }
+    } catch (err) {
+      if (err?.code !== "MODULE_NOT_FOUND") {
+        throw err;
+      }
+    }
+  }
+  return loadCommandsFallback;
+}
 
 function ensureBaseDirs(cfg = config) {
   const dirs = {
@@ -31,10 +76,14 @@ async function startBot(options = {}) {
 
   bootPromise = (async () => {
     const dirs = ensureBaseDirs(config);
-    const modeState = typeof modeStore.getState === "function" ? modeStore.getState() : { mode: config.botMode, prefix: config.prefix };
+    const modeState =
+      typeof modeStore.getState === "function"
+        ? modeStore.getState()
+        : { mode: config.botMode, prefix: config.prefix };
 
     const commandsDir = path.resolve(__dirname, "commands");
-    const commands = typeof loadCommands === "function" ? loadCommands(commandsDir) : new Map();
+    const loadCommands = resolveCommandLoader();
+    const commands = loadCommands(commandsDir);
 
     const sessionManager =
       options.sessionManager ||
