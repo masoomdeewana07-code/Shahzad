@@ -9,139 +9,64 @@ try {
   modeStore = null;
 }
 
-// ==========================================
-// SHAHZAD MD — PROFESSIONAL FULL MENU
-// ==========================================
-
 const MENU_GROUPS = [
   {
     title: "🎵 MUSIC & VIDEO",
-    commands: [
-      ".play",
-      ".song",
-      ".video",
-      ".playvideo",
-      ".playaudio",
-      ".audio",
-      ".movie"
-    ]
+    commands: [".play", ".song", ".video", ".playvideo", ".playaudio", ".audio", ".movie"]
   },
   {
     title: "🎨 STICKER & SOUND",
-    commands: [
-      ".sticker",
-      ".s",
-      ".simage",
-      ".soundsticker",
-      ".as",
-      ".sound",
-      ".mediainfo"
-    ]
+    commands: [".sticker", ".s", ".simage", ".soundsticker", ".as", ".sound", ".mediainfo"]
   },
   {
     title: "👥 GROUP MANAGEMENT",
-    commands: [
-      ".tagall",
-      ".hidetag",
-      ".admins",
-      ".groupinfo",
-      ".kick",
-      ".k",
-      ".promote",
-      ".demote",
-      ".mute",
-      ".unmute"
-    ]
+    commands: [".tagall", ".hidetag", ".admins", ".groupinfo", ".kick", ".k", ".promote", ".demote", ".mute", ".unmute"]
   },
   {
     title: "🛡️ GROUP SECURITY",
-    commands: [
-      ".antilink on",
-      ".antilink off",
-      ".welcome on",
-      ".welcome off",
-      ".react on",
-      ".react off"
-    ]
+    commands: [".antilink on", ".antilink off", ".welcome on", ".welcome off", ".react on", ".react off"]
   },
   {
     title: "😂 FUN & ENTERTAINMENT",
-    commands: [
-      ".joke",
-      ".shayari",
-      ".poetry",
-      ".quote",
-      ".fact",
-      ".dice",
-      ".coin",
-      ".flip",
-      ".random"
-    ]
+    commands: [".joke", ".shayari", ".poetry", ".quote", ".fact", ".dice", ".coin", ".flip", ".random"]
   },
   {
     title: "📝 TEXT & CONVERTER TOOLS",
-    commands: [
-      ".count",
-      ".upper",
-      ".lower",
-      ".reverse",
-      ".trim",
-      ".encode",
-      ".base64",
-      ".decode",
-      ".uuid"
-    ]
+    commands: [".count", ".upper", ".lower", ".reverse", ".trim", ".encode", ".base64", ".decode", ".uuid"]
   },
   {
     title: "🤖 AI & SUPPORT",
-    commands: [
-      ".ai",
-      ".bug"
-    ]
+    commands: [".ai", ".bug"]
   },
   {
     title: "📊 BOT INFORMATION",
-    commands: [
-      ".ping",
-      ".p",
-      ".alive",
-      ".uptime",
-      ".runtime",
-      ".status",
-      ".health",
-      ".time",
-      ".date",
-      ".owner"
-    ]
+    commands: [".ping", ".p", ".alive", ".uptime", ".runtime", ".status", ".health", ".time", ".date", ".owner"]
   },
   {
     title: "👑 OWNER & BOT SETTINGS",
-    commands: [
-      ".mode",
-      ".mode public",
-      ".mode private"
-    ]
+    commands: [".mode", ".mode public", ".mode private"]
   },
   {
     title: "🎙️ PERSONAL AUDIO",
-    commands: [
-      ".me"
-    ]
+    commands: [".me"]
   },
   {
     title: "📖 MENU SHORTCUTS",
-    commands: [
-      ".menu",
-      ".m",
-      ".help"
-    ]
+    commands: [".menu", ".m", ".help"]
   }
 ];
 
-const TOTAL_COMMANDS = MENU_GROUPS.reduce(
-  (total, group) => total + group.commands.length,
-  0
-);
+const TOTAL_COMMANDS = MENU_GROUPS.reduce((total, group) => total + group.commands.length, 0);
+
+function getRegistryCount(context = {}, registry = null) {
+  const src = registry || context.registry || context.commands;
+  if (!src) return null;
+  if (typeof src.primaryCount === "number") return src.primaryCount;
+  if (typeof src.count === "number") return src.count;
+  if (src.commands instanceof Map) return src.commands.size;
+  if (src instanceof Map) return src.size;
+  return null;
+}
 
 function getUptime() {
   const total = Math.floor(process.uptime());
@@ -193,8 +118,9 @@ function buildHeader(context = {}, registryCount = null) {
   const mode = resolveMode(context);
   const botName = config.botName || process.env.BOT_NAME || "SHAHZAD MD";
   const ownerName = config.ownerName || process.env.OWNER_NAME || "SHAHZAD ZAKHMI";
-  const ownerContact = config.ownerContact || process.env.OWNER_CONTACT || "03067293211";
-  const totalLabel = typeof registryCount === "number" ? registryCount : TOTAL_COMMANDS;
+  const ownerContact = config.ownerContact || process.env.OWNER_CONTACT || "SET_OWNER_CONTACT_IN_RAILWAY_ENV";
+  const realCount = typeof registryCount === "number" ? registryCount : getRegistryCount(context);
+  const totalLabel = typeof realCount === "number" ? `${realCount} registered (${TOTAL_COMMANDS} listed)` : TOTAL_COMMANDS;
 
   return [
     "╭━━━〔 ✨ SHAHZAD MD ✨ 〕━━━╮",
@@ -208,7 +134,7 @@ function buildHeader(context = {}, registryCount = null) {
     `┃  🔰 PREFIX: ${prefix}`,
     `┃  ⏱️ UPTIME: ${getUptime()}`,
     `┃  🕒 TIME: ${getTime()}`,
-    `┃  📚 MENU ENTRIES: ${totalLabel}`,
+    `┃  📚 COMMANDS: ${totalLabel}`,
     "┃",
     "╰━━━━━━━━━━━━━━━━━━━━━━╯",
     "",
@@ -248,9 +174,7 @@ function buildCommandList(context = {}) {
     "",
     "╭━━━〔 📢 OFFICIAL CHANNEL 〕━━━╮",
     `┃  ${channelName}`,
-    channelUrl
-      ? `┃  ${channelUrl}`
-      : "┃  Official channel link not configured",
+    channelUrl ? `┃  ${channelUrl}` : "┃  Official channel link not configured",
     "╰━━━━━━━━━━━━━━━━━━━━━━╯",
     "",
     `👑 ${config.ownerName || process.env.OWNER_NAME || "SHAHZAD ZAKHMI"}`,
@@ -282,7 +206,7 @@ async function menuCommand(context = {}, registry = null) {
   const reply = context.reply;
   const msg = context.msg;
 
-  const header = buildHeader(context, registry?.count);
+  const header = buildHeader(context, getRegistryCount(context, registry));
   const commandList = buildCommandList(context);
   const localImage = resolveMenuImage();
 
@@ -350,7 +274,7 @@ async function execute(arg1, arg2, arg3) {
       msg: msg || ctx.msg,
       chat: ctx.chat || ctx.jid || ctx.chatJid || msg?.key?.remoteJid
     },
-    ctx.registry || null
+    ctx.registry || ctx.commands || null
   );
 }
 
