@@ -2,6 +2,7 @@ const baseConfig = require("../config");
 const modeStore = require("../lib/modeStore");
 const database = require("../lib/database");
 const { isOwner } = require("../lib/permissions");
+const mediaHandlers = require("./media");
 
 let textLib = null;
 try {
@@ -236,7 +237,12 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     } catch (_) {}
   }
 
-  const media = mediaLib?.detectMedia ? mediaLib.detectMedia(msg) : null;
+  const media = mediaHandlers?.detectMedia
+    ? mediaHandlers.detectMedia(msg)
+    : mediaLib?.detectMedia
+      ? mediaLib.detectMedia(msg)
+      : null;
+
   const ctx = {
     sock,
     msg,
@@ -247,13 +253,24 @@ async function handleMessage(sock, msg, commands, runtime, config = baseConfig) 
     prefix,
     mode: currentMode,
     sessionId,
+    commandName: cmdName,
+    rawText: text,
     text,
     args,
     argsText: args.join(" "),
     media,
     runtime,
-    downloadMedia: () =>
-      mediaLib?.downloadTarget ? mediaLib.downloadTarget(sock, msg, media, cfg) : null,
+    commands,
+    downloadMedia: async () => {
+      if (mediaHandlers?.downloadTarget) {
+        const res = await mediaHandlers.downloadTarget(msg);
+        return res?.buffer || null;
+      }
+      if (media?.node && mediaLib?.downloadWaMedia) {
+        return mediaLib.downloadWaMedia(media.node, media.type);
+      }
+      return null;
+    },
     getReactSettings: () => getReactSettings(sessionId),
     setReactSettings: (patch) => setReactSettings(sessionId, patch),
     config: cfg
