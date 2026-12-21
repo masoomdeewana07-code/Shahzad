@@ -1,4 +1,3 @@
-
 const config = require("../config");
 
 let sendVoicePayload = null;
@@ -22,7 +21,6 @@ const DEFAULT_DP_URL =
   "https://raw.githubusercontent.com/masoomdeewana07-code/Shahzad/refs/heads/master/design_02_panel_2.png";
 
 const DEFAULT_CHANNEL_URL = "https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22";
-const DEFAULT_CHANNEL_JID = "120363412390960714@newsletter";
 
 function getControlStoreSafe() {
   if (!botControl || typeof botControl.ensureControlStore !== "function") {
@@ -63,149 +61,93 @@ function buildSections(prefix) {
     {
       title: "📜 MENU & INFO",
       cmds: [
-        "menu",
-        "owner",
-        "love",
-        "me",
-        "alive",
-        "ping",
-        "speed",
-        "status"
+        "menu", "owner", "love", "me", "alive", "ping", "speed", "status"
       ]
     },
     {
       title: "🛠️ OWNER & LIVE CONTROL",
       cmds: [
-        "ctrl",
-        "repair",
-        "bigbroadcast"
+        "ctrl", "repair", "bigbroadcast", "restart", "setprefix", "setname"
       ]
     },
     {
       title: "🎨 STICKERS & CONVERTER",
       cmds: [
-        "sticker",
-        "s",
-        "ssticker",
-        "tomp3",
-        "audioconvert"
+        "sticker", "s", "ssticker", "tomp3", "audioconvert",
+        "take", "steal", "circle", "round", "crop", "blur", "emojimix", "tovideo"
       ]
     },
     {
       title: "🔓 VIEW ONCE",
       cmds: [
-        "vv",
-        "viewonce",
-        "rvo"
+        "vv", "viewonce", "rvo", "antivv"
       ]
     },
     {
       title: "🎵 AUDIO, VIDEO & MOVIES",
       cmds: [
-        "play",
-        "video",
-        "movie"
+        "play", "video", "movie", "lyrics", "yta", "ytv"
       ]
     },
     {
       title: "🔎 SEARCH & SOCIAL",
       cmds: [
-        "yts",
-        "tiktok",
-        "ig",
-        "fb",
-        "tts",
-        "photo"
+        "yts", "tiktok", "ig", "fb", "tts", "photo",
+        "wiki", "define", "weather", "translate", "qr", "github"
       ]
     },
     {
       title: "⚙️ MODE & REACT",
       cmds: [
-        "mode",
-        "public",
-        "private",
-        "react"
+        "mode", "public", "private", "react", "autoreact", "chatbot"
       ]
     },
     {
       title: "👢 KICK & TAG SUITE",
       cmds: [
-        "k",
-        "kick",
-        "kickwarn",
-        "ghostkick",
-        "kickall",
-        "kicknonadmins",
-        "kickbots",
-        "tagall",
-        "tagallnum",
-        "listall",
-        "admins"
+        "k", "kick", "kickwarn", "ghostkick", "kickall",
+        "kicknonadmins", "kickbots", "tagall", "tagallnum", "listall", "admins"
       ]
     },
     {
       title: "⛔ BAN & GUARD SUITE",
       cmds: [
-        "ban",
-        "unban",
-        "banlist",
-        "clearbans",
-        "checkban",
-        "gban",
-        "globalban",
-        "unglobalban",
-        "gbanlist",
-        "bangroup",
-        "ungroup",
-        "bannedgroups"
+        "ban", "unban", "banlist", "clearbans", "checkban",
+        "gban", "globalban", "unglobalban", "gbanlist", "bangroup", "ungroup", "bannedgroups"
       ]
     },
     {
       title: "➕ ADD & QUEUE SUITE",
       cmds: [
-        "add",
-        "autoadd",
-        "addqueue",
-        "runadd",
-        "clearaddqueue"
+        "add", "autoadd", "addqueue", "runadd", "clearaddqueue"
       ]
     },
     {
       title: "👥 GROUP MANAGEMENT",
       cmds: [
-        "antilink",
-        "warn",
-        "unwarn",
-        "warns",
-        "promote",
-        "demote",
-        "open",
-        "close",
-        "glink",
-        "revoke",
-        "hidetag",
-        "report"
+        "antilink", "warn", "unwarn", "warns", "promote", "demote",
+        "open", "close", "glink", "revoke", "hidetag", "report",
+        "welcome", "goodbye", "setdesc", "setsubject", "tagadmin"
+      ]
+    },
+    {
+      title: "🎭 FUN & VIBES",
+      cmds: [
+        "quote", "fact", "joke", "shayari", "roast", "ship",
+        "rate", "truth", "dare", "8ball", "hack", "emoji"
+      ]
+    },
+    {
+      title: "🧰 TEXT & FREE TOOLS",
+      cmds: [
+        "calc", "coin", "dice", "time", "reverse", "upper",
+        "lower", "count", "encode", "decode", "uuid", "password", "shorturl"
       ]
     },
     {
       title: "🩺 TECH & DIAGNOSTICS",
       cmds: [
-        "sysinfo",
-        "envcheck",
-        "apicheck",
-        "ffmpegcheck",
-        "audiocheck",
-        "cmdlist",
-        "gc"
-      ]
-    },
-    {
-      title: "🧮 EXTRA UTILITY",
-      cmds: [
-        "calc",
-        "coin",
-        "dice",
-        "time"
+        "sysinfo", "envcheck", "apicheck", "ffmpegcheck", "audiocheck", "cmdlist", "gc"
       ]
     }
   ].map((sec) => ({
@@ -218,7 +160,7 @@ module.exports = {
   name: "menu",
   aliases: ["m", "help", "list"],
   category: "general",
-  description: "Show full heavy bot commands menu with DP image, DP link, channel info, and live botControl support",
+  description: "Show bot commands menu with DP image and channel link at the bottom",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
@@ -232,7 +174,6 @@ module.exports = {
     const counts = getDynamicCommandCount(ctx);
 
     const channelUrl = (process.env.CHANNEL_URL || config.channelUrl || DEFAULT_CHANNEL_URL).trim();
-    const channelJid = (process.env.CHANNEL_JID || config.channelJid || DEFAULT_CHANNEL_JID).trim();
     const dpUrl = (process.env.MENU_DP_URL || config.menuDpUrl || DEFAULT_DP_URL).trim();
 
     const defaultHeader =
@@ -244,19 +185,17 @@ module.exports = {
       `║ • *Uptime:* ${uptime}\n` +
       `║ • *Status:* Online ✅\n` +
       `╚════════════════════╝\n\n` +
-      `🖼️ *DP Link:* ${dpUrl}\n` +
-      `📢 *Channel:* ${channelUrl}\n` +
       `👇 *ساری کمانڈز دیکھنے کے لیے Read More دبائیں*`;
 
     const header =
       typeof store?.menuHeader === "string" && store.menuHeader.trim()
-        ? `${store.menuHeader.trim()}\n🖼️ *DP Link:* ${dpUrl}`
+        ? store.menuHeader.trim()
         : defaultHeader;
 
     const footer =
       typeof store?.menuFooter === "string" && store.menuFooter.trim()
-        ? `${store.menuFooter.trim()}\n🖼️ ${dpUrl}`
-        : `🖼️ *DP:* ${dpUrl}\n📢 ${channelUrl}\n🆔 ${channelJid}\n_Powered by ${botName}_`;
+        ? `${store.menuFooter.trim()}\n📢 ${channelUrl}`
+        : `📢 ${channelUrl}\n_Powered by ${botName}_`;
 
     const sections = buildSections(prefix);
     const totalListed = sections.reduce((sum, s) => sum + s.cmds.length, 0);
