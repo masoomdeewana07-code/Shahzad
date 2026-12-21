@@ -3,8 +3,24 @@ const {
   downloadWaMedia
 } = require("../lib/media");
 
+function unwrapViewOnceSource(msg) {
+  const raw =
+    typeof getQuotedOrOwn === "function"
+      ? getQuotedOrOwn(msg)
+      : msg?.message;
+
+  if (!raw || typeof raw !== "object") return {};
+
+  return (
+    raw?.viewOnceMessage?.message ||
+    raw?.viewOnceMessageV2?.message ||
+    raw?.viewOnceMessageV2Extension?.message ||
+    raw
+  );
+}
+
 function detectMedia(msg) {
-  const source = getQuotedOrOwn(msg);
+  const source = unwrapViewOnceSource(msg);
 
   if (source.imageMessage) {
     return {
