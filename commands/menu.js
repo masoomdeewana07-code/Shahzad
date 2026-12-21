@@ -1,57 +1,86 @@
-const config = require("../config");
-const { getPoolForCategory, pickRandomItem, sendVoiceSafe } = require("../lib/voiceHelper");
+const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 
-const READ_MORE = "\u200b".repeat(4000);
-let lastMenuVoice = "";
+function getQuotedMessage(msg) {
+  const m = msg?.message || {};
+  const ctx =
+    m?.extendedTextMessage?.contextInfo ||
+    m?.imageMessage?.contextInfo ||
+    m?.videoMessage?.contextInfo ||
+    m?.audioMessage?.contextInfo ||
+    m?.documentMessage?.contextInfo ||
+    m?.stickerMessage?.contextInfo ||
+    null;
+  return ctx?.quotedMessage || null;
+}
+
+function unwrapMedia(quoted) {
+  if (!quoted || typeof quoted !== "object") return null;
+
+  const inner =
+    quoted?.viewOnceMessageV2Extension?.message ||
+    quoted?.viewOnceMessageV2?.message ||
+    quoted?.viewOnceMessage?.message ||
+    quoted?.ephemeralMessage?.message ||
+    quoted;
+
+  for (const [key, type] of [
+    ["imageMessage", "image"],
+    ["videoMessage", "video"],
+    ["audioMessage", "audio"]
+  ]) {
+    const node = inner?.[key];
+    if (node) {
+      const hasKeys = Boolean(node.mediaKey && (node.directPath || node.url));
+      return { type, node, hasKeys };
+    }
+  }
+  return null;
+}
 
 module.exports = {
-  name: "menu",
-  aliases: ["help", "list"],
-  category: "general",
-  description: "Show bot commands menu with Read More and voice note",
-
+  name: "vv",
+  aliases: ["viewonce", "rvo", "open"],
+  category: "tools",
   async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const prefix = ctx?.prefix || config.prefix || ".";
-    const botName = config.botName || "SHAHZAD MD";
-    const ownerName = config.ownerName || process.env.OWNER_NAME || "SHAHZAD ZAKHMI";
+    const quoted = getQuotedMessage(msg);
+    const target = unwrapMedia(quoted);
 
-    const text = [
-      `🤖 *${botName} MENU*`,
-      `👑 Owner: ${ownerName}`,
-      `⚙️ Prefix: *${prefix}*`,
-      "",
-      `📖 *Read More*${READ_MORE}`,
-      "",
-      "📌 *General & Owner*",
-      `• ${prefix}menu — کمانڈ لسٹ`,
-      `• ${prefix}owner — مالک کی معلومات`,
-      `• ${prefix}love — ریپلائی پر شعر + وائس`,
-      "",
-      "🎙️ *Audio & Voice*",
-      `• ${prefix}me — رینڈم وائس نوٹ`,
-      `• ${prefix}tomp3 — آڈیو/ویڈیو سے MP3`,
-      `• ${prefix}audioconvert — آڈیو کنورٹر`,
-      "",
-      "🖼️ *Media & Tools*",
-      `• ${prefix}sticker — اسٹیکر / ساؤنڈ اسٹیکر`,
-      `• ${prefix}vv — View Once کھولیں`,
-      `• ${prefix}play — گانا ڈاؤن لوڈ`,
-      `• ${prefix}movie — مووی سرچ/ڈاؤن لوڈ`
-    ].join("\n");
+    if (!target) {
+      await sock.sendMessage(jid, { text: "کسی View Once تصویر، ویڈیو یا وائس کو ریپلائی کریں۔" }, { quoted: msg });
+      return;
+    }
 
-    await sock.sendMessage(jid, { text }, { quoted: msg });
+    if (!target.hasKeys) {
+      await sock.sendMessage(
+        jid,
+        { text: "⚠️ اس View Once میسج کا `mediaKey` موصول نہیں ہوا (WhatsApp نے پہلے ہی ڈیٹا بلاک کر دیا ہے)۔" },
+        { quoted: msg }
+      );
+      return;
+    }
 
-    const pool = getPoolForCategory("menu");
-    const voice = pickRandomItem(pool, lastMenuVoice);
-    if (voice) {
-      lastMenuVoice = voice;
-      const ok = await sendVoiceSafe(sock, jid, msg, voice, { ptt: true });
-      if (!ok) {
-        await sock.sendMessage(jid, { text: "⚠️ Menu وائس بھیجنے میں مسئلہ آیا۔" }, { quoted: msg });
+    try {
+      const stream = await downloadContentFromMessage(target.node, target.type);
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      const buffer = Buffer.concat(chunks);
+
+      if (target.type === "image") {
+        await sock.sendMessage(jid, { image: buffer, caption: target.node.caption || "🔓 View Once" }, { quoted: msg });
+      } else if (target.type === "video") {
+        await sock.sendMessage(jid, { video: buffer, caption: target.node.caption || "🔓 View Once" }, { quoted: msg });
+      } else {
+        await sock.sendMessage(
+          jid,
+          { audio: buffer, mimetype: target.node.mimetype || "audio/ogg; codecs=opus", ptt: Boolean(target.node.ptt) },
+          { quoted: msg }
+        );
       }
+    } catch (err) {
+      await sock.sendMessage(jid, { text: `⚠️ View Once نہیں کھل سکا: ${err?.message || err}` }, { quoted: msg });
     }
   }
 };
