@@ -1,11 +1,27 @@
 
-const voiceHelper = require("../lib/voiceHelper");
-
 const {
   getPoolForCategory,
   pickRandomItem,
   sendVoiceSafe
-} = voiceHelper;
+} = require("../lib/voiceHelper");
+
+const ME_VOICE_FILES = [
+  "AUD-20261212-WA0031.opus",
+  "AUD-20261212-WA0032.opus",
+  "AUD-20261212-WA0034.opus",
+  "AUD-20261221-WA0035.opus",
+  "AUD-20261212-WA0036.opus",
+  "AUD-20261212-WA0037.opus",
+  "AUD-20261212-WA0038.opus",
+  "AUD-20261212-WA0039.opus",
+  "AUD-20261212-WA0040.opus",
+  "AUD-20261212-WA0041.opus",
+  "AUD-20261212-WA0042.opus",
+  "AUD-20261212-WA0043.opus",
+  "AUD-20261212-WA0044.opus",
+  "AUD-20261212-WA0045.opus",
+  "AUD-20261212-WA0046.opus"
+];
 
 let lastMeVoice = "";
 
@@ -20,23 +36,25 @@ module.exports = {
     if (!jid) return;
 
     try {
-      const pool = getPoolForCategory("me");
+      const available = getPoolForCategory("me");
 
-      if (!pool || pool.length === 0) {
+      const pool = ME_VOICE_FILES
+        .map(name => available.find(file =>
+          file.toLowerCase().endsWith(name.toLowerCase())
+        ))
+        .filter(Boolean);
+
+      if (!pool.length) {
+        console.error("[ME] None of the 15 configured voice files were found.");
         await sock.sendMessage(jid, {
-          text: "⚠️ `.me` کے لیے کوئی وائس فائل نہیں ملی۔"
+          text: "⚠️ `.me` کی وائس فائلیں نہیں ملیں۔ assets/audio فولڈر چیک کریں۔"
         }, { quoted: msg });
         return;
       }
 
       const chosen = pickRandomItem(pool, lastMeVoice);
 
-      if (!chosen) {
-        await sock.sendMessage(jid, {
-          text: "⚠️ وائس منتخب نہیں ہو سکی۔"
-        }, { quoted: msg });
-        return;
-      }
+      if (!chosen) return;
 
       const sent = await sendVoiceSafe(
         sock,
@@ -48,12 +66,11 @@ module.exports = {
 
       if (sent) {
         lastMeVoice = chosen;
-        return;
+      } else {
+        await sock.sendMessage(jid, {
+          text: "⚠️ `.me` وائس نہیں بھیجی جا سکی۔"
+        }, { quoted: msg });
       }
-
-      await sock.sendMessage(jid, {
-        text: "⚠️ وائس نہیں بھیجی جا سکی۔ آڈیو فائل اور FFmpeg چیک کریں۔"
-      }, { quoted: msg });
 
     } catch (error) {
       console.error("[ME VOICE ERROR]", error);
