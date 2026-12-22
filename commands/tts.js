@@ -1,167 +1,169 @@
-const SOCIAL = (() => {
-  try {
-    return require("../lib/social");
-  } catch {
-    return {};
-  }
-})();
 
-const LANG_MAP = {
-  ur: "ur",
-  urdu: "ur",
-  en: "en",
-  english: "en",
-  hi: "hi",
-  hindi: "hi",
-  ar: "ar",
-  arabic: "ar",
-  tr: "tr",
-  ru: "ru",
-  es: "es",
-  fr: "fr",
-  de: "de"
+const axios = require("axios");
+const { spawn } = require("child_process");
+const ffmpegPath = require("ffmpeg-static");
+
+const LANGUAGES = {
+  ur: "ur", urdu: "ur",
+  en: "en", english: "en",
+  hi: "hi", hindi: "hi",
+  pa: "pa", punjabi: "pa",
+  ar: "ar", arabic: "ar",
+  tr: "tr", turkish: "tr",
+  ru: "ru", russian: "ru",
+  es: "es", spanish: "es",
+  fr: "fr", french: "fr",
+  de: "de", german: "de"
 };
 
-function splitTextChunks(text, maxLen = 180) {
-  const clean = String(text || "").trim();
-  if (!clean) return [];
-  if (clean.length <= maxLen) return [clean];
+function parseInput(raw) {
+  const input = String(raw || "").trim();
+  const match = input.match(/^(\S+)\s+([\s\S]+)$/);
 
-  const words = clean.split(/\s+/);
+  if (match && LANGUAGES[match[1].toLowerCase()]) {
+    return {
+      lang: LANGUAGES[match[1].toLowerCase()],
+      text: match[2].trim()
+    };
+  }
+
+  return { lang: "ur", text: input };
+}
+
+function splitText(text, limit = 180) {
+  const words = text.split(/\s+/);
   const chunks = [];
   let current = "";
 
-  for (const w of words) {
-    if (w.length > maxLen) {
-      if (current) {
-        chunks.push(current);
-        current = "";
-      }
-      for (let i = 0; i < w.length; i += maxLen) {
-        chunks.push(w.slice(i, i + maxLen));
-      }
-      continue;
-    }
-    const next = current ? `${current} ${w}` : w;
-    if (next.length > maxLen) {
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+
+    if (next.length > limit && current) {
       chunks.push(current);
-      current = w;
+      current = word;
     } else {
       current = next;
     }
   }
+
   if (current) chunks.push(current);
-  return chunks;
+  return chunks.slice(0, 5);
 }
 
-function parseLangAndText(raw) {
-  const parts = String(raw || "").trim().split(/\s+/);
-  if (parts.length > 1) {
-    const first = parts[0].toLowerCase();
-    if (LANG_MAP[first]) {
-      return {
-        lang: LANG_MAP[first],
-        text: parts.slice(1).join(" ").trim()
-      };
-    }
+async function getAudio(text, lang) {
+  const url =
+    "https://translate.googleapis.com/translate_tts" +
+    `?client=gtx&ie=UTF-8&tl=${encodeURIComponent(lang)}` +
+    `&dt=t&q=${encodeURIComponent(text)}`;
+
+  const response = await axios.get(url, {
+    responseType: "arraybuffer",
+    timeout: 30000,
+    headers: { "User-Agent": "Mozilla/5.0" }
+  });
+
+  const buffer = Buffer.from(response.data);
+
+  if (!buffer.length) {
+    throw new Error("TTS audio خالی موصول ہوئی۔");
   }
-  return { lang: "ur", text: String(raw || "").trim() };
+
+  return buffer;
 }
 
-async function fetchTtsBuffer(chunk, lang) {
-  const candidates = [];
-
-  if (typeof SOCIAL.getTtsUrl === "function") {
-    try {
-      const customUrl = SOCIAL.getTtsUrl(chunk, lang);
-      if (customUrl) candidates.push(customUrl);
-    } catch {}
-  }
-
-  candidates.push(
-    `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(chunk)}`
-  );
-  candidates.push(
-    `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(chunk)}`
-  );
-
-  let lastErr = null;
-  for (const url of candidates) {
-    try {
-      const res = await fetch(url, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-          Referer: "https://translate.google.com/"
-        },
-        signal: AbortSignal.timeout(20000)
-      });
-      if (!res.ok) {
-        lastErr = new Error(`HTTP ${res.status}`);
-        continue;
-      }
-      const contentType = res.headers.get("content-type") || "";
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (!buf.length || contentType.includes("text/html")) {
-        lastErr = new Error("TTS response audio nahi tha");
-        continue;
-      }
-      return buf;
-    } catch (err) {
-      lastErr = err;
+function toOpus(input) {
+  return new Promise((resolve, reject) => {
+    if (!ffmpegPath) {
+      return reject(new Error("FFmpeg دستیاب نہیں۔"));
     }
-  }
 
-  throw lastErr || new Error("TTS fetch fail ho gaya");
+    const proc = spawn(ffmpegPath, [
+      "-hide_banner",
+      "-loglevel", "error",
+      "-i", "pipe:0",
+      "-vn",
+      "-ac", "1",
+      "-ar", "48000",
+      "-c:a", "libopus",
+      "-b:a", "32k",
+      "-application", "voip",
+      "-f", "ogg",
+      "pipe:1"
+    ]);
+
+    const output = [];
+    const errors = [];
+
+    proc.stdout.on("data", chunk => output.push(chunk));
+    proc.stderr.on("data", chunk => errors.push(chunk));
+    proc.on("error", reject);
+
+    proc.on("close", code => {
+      const result = Buffer.concat(output);
+
+      if (code !== 0 || !result.length) {
+        return reject(new Error(
+          Buffer.concat(errors).toString() || "Audio conversion failed"
+        ));
+      }
+
+      resolve(result);
+    });
+
+    proc.stdin.on("error", () => {});
+    proc.stdin.end(input);
+  });
 }
 
 module.exports = {
   name: "tts",
   aliases: ["gtts", "read"],
   category: "social",
-  description: "Convert Urdu, English, or other text into a WhatsApp voice note",
+  description: "Convert text into WhatsApp voice note",
 
-  async execute(sock, msg, ctx) {
-    const jid = ctx?.jid || msg?.key?.remoteJid;
+  async execute(sock, msg, ctx = {}) {
+    const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const raw = String(ctx?.argsText || (ctx?.args || []).join(" ") || "").trim();
+    const raw = String(
+      ctx.argsText || (ctx.args || []).join(" ") || ""
+    ).trim();
+
     if (!raw) {
-      await sock.sendMessage(
-        jid,
-        {
-          text: [
-            "استعمال: `.tts <ٹیکسٹ>` (ڈیفالٹ اردو)",
-            "زبان کے ساتھ: `.tts en Hello world` یا `.tts hi नमस्ते`",
-            "مثال: `.tts السلام علیکم، کیسے ہیں آپ؟`"
-          ].join("\n")
-        },
-        { quoted: msg }
-      );
-      return;
+      return sock.sendMessage(jid, {
+        text:
+          "🗣️ *TTS استعمال*\n\n" +
+          "`.tts السلام علیکم`\n" +
+          "`.tts en Hello how are you?`\n" +
+          "`.tts hi नमस्ते`\n" +
+          "`.tts pa ਸਤ ਸ੍ਰੀ ਅਕਾਲ`\n\n" +
+          "ڈیفالٹ زبان اردو ہے۔"
+      }, { quoted: msg });
     }
 
-    const { lang, text } = parseLangAndText(raw);
-    const chunks = splitTextChunks(text, 180).slice(0, 5);
+    const { lang, text } = parseInput(raw);
+
+    if (!text) return;
 
     try {
+      const chunks = splitText(text);
+
       for (const chunk of chunks) {
-        const audioBuf = await fetchTtsBuffer(chunk, lang);
-        await sock.sendMessage(
-          jid,
-          {
-            audio: audioBuf,
-            mimetype: "audio/mpeg",
-            ptt: true
-          },
-          { quoted: msg }
-        );
+        const mp3 = await getAudio(chunk, lang);
+        const opus = await toOpus(mp3);
+
+        await sock.sendMessage(jid, {
+          audio: opus,
+          mimetype: "audio/ogg; codecs=opus",
+          ptt: true
+        }, { quoted: msg });
       }
-    } catch (err) {
-      await sock.sendMessage(
-        jid,
-        { text: `⚠️ TTS وائس نہیں بن سکی: ${err.message}` },
-        { quoted: msg }
-      );
+    } catch (error) {
+      console.error("[TTS ERROR]", error);
+
+      await sock.sendMessage(jid, {
+        text: `❌ TTS Error: ${error.message}`
+      }, { quoted: msg });
     }
   }
 };
