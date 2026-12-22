@@ -2,10 +2,10 @@
 const { fetchMediaFromApi } = require("../lib/mediaDownloader");
 
 module.exports = {
-  name: "play",
-  aliases: ["song", "playaudio", "audio"],
+  name: "video",
+  aliases: [],
   category: "media",
-  description: "Search and send authorized audio",
+  description: "Search and send authorized video",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -18,29 +18,28 @@ module.exports = {
     if (!query) {
       return sock.sendMessage(
         jid,
-        { text: "🎵 مثال: .play song name" },
+        { text: "🎬 مثال: .video video name" },
         { quoted: msg }
       );
     }
 
     try {
-      const result = await fetchMediaFromApi(query, "audio");
+      const result = await fetchMediaFromApi(query, "video");
 
       await sock.sendMessage(
         jid,
         {
-          audio: result.buffer,
-          mimetype: result.mimetype,
-          ptt: false
+          video: result.buffer,
+          mimetype: "video/mp4"
         },
         { quoted: msg }
       );
     } catch (error) {
-      console.error("[PLAY ERROR]", error);
+      console.error("[VIDEO ERROR]", error);
 
       await sock.sendMessage(
         jid,
-        { text: "❌ آڈیو نہیں مل سکی۔ دوسرا نام آزمائیں۔" },
+        { text: "❌ ویڈیو نہیں مل سکی۔ دوسرا نام آزمائیں۔" },
         { quoted: msg }
       );
     }
