@@ -1,130 +1,70 @@
 
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { spawn } = require("child_process");
-const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
-
-let ffmpegPath = "ffmpeg";
-
-try {
-  ffmpegPath = require("ffmpeg-static") || "ffmpeg";
-} catch {}
-
-function run(command, args) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(command, args);
-    let error = "";
-
-    p.stderr.on("data", d => {
-      error += d.toString();
-    });
-
-    p.on("error", reject);
-    p.on("close", code => {
-      if (code === 0) resolve();
-      else reject(new Error(error.slice(-1200) || "FFmpeg failed"));
-    });
-  });
-}
-
-async function getBuffer(message, type) {
-  const stream = await downloadContentFromMessage(message, type);
-  const chunks = [];
-
-  for await (const chunk of stream) chunks.push(chunk);
-
-  return Buffer.concat(chunks);
-}
+const {
+  videoBufferToSoundSticker,
+  downloadMedia
+} = require("../lib/sticker");
 
 module.exports = {
   name: "ssticker",
   aliases: ["soundsticker", "sclip"],
   category: "stickers",
-  description: "Convert a video into an animated WebP sticker",
+  description: "Animated sticker with separate voice audio",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const quoted =
-      msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-
+    const quoted = msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     const video = quoted?.videoMessage;
 
     if (!video) {
-      return sock.sendMessage(
-        jid,
-        {
-          text: "🎬 ویڈیو پر ریپلائی کرکے `.ssticker` لکھیں۔"
-        },
-        { quoted: msg }
-      );
+      return sock.sendMessage(jid, {
+        text: "🎬 ویڈیو پر Reply کرکے `.ssticker` لکھیں۔"
+      }, { quoted: msg });
     }
 
-    const id = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const input = path.join(os.tmpdir(), `sticker_${id}.mp4`);
-    const output = path.join(os.tmpdir(), `sticker_${id}.webp`);
-
     try {
-      await sock.sendMessage(
-        jid,
-        { text: "🎞️ Animated Sticker بنایا جا رہا ہے..." },
-        { quoted: msg }
-      );
+      await sock.sendMessage(jid, {
+        text: "🎞️ Animated Sound Sticker تیار ہو رہا ہے..."
+      }, { quoted: msg });
 
-      const buffer = await getBuffer(video, "video");
+      const buffer = await downloadMedia(video, "video");
 
-      if (!buffer.length) throw new Error("Video is empty.");
-
-      fs.writeFileSync(input, buffer);
-
-      await run(ffmpegPath, [
-        "-y",
-        "-i", input,
-        "-t", "25",
-        "-an",
-        "-vf",
-        "fps=12,scale=320:320:force_original_aspect_ratio=decrease:flags=lanczos,pad=320:320:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=yuva420p",
-        "-loop", "0",
-        "-c:v", "libwebp",
-        "-quality", "55",
-        "-compression_level", "6",
-        "-preset", "picture",
-        "-vsync", "0",
-        output
-      ]);
-
-      const sticker = fs.readFileSync(output);
-
-      if (!sticker.length) throw new Error("Sticker file is empty.");
-
-      if (sticker.length > 1024 * 1024) {
-        throw new Error("Sticker 1 MB سے بڑا ہے۔ مزید compression درکار ہے۔");
+      if (!buffer.length) {
+        throw new Error("ویڈیو خالی ہے۔");
       }
 
-      await sock.sendMessage(
-        jid,
-        {
-          sticker,
-          mimetype: "image/webp",
-          isAnimated: true
-        },
-        { quoted: msg }
-      );
+      const result = await videoBufferToSoundSticker(buffer, {
+        packname: "SHAHZAD MD",
+        author: "Shahzad Zakhmi 007",
+        maxDurationSec: 8,
+        soundDurationSec: 10
+      });
+
+      await sock.sendMessage(jid, {
+        sticker: result.stickerBuffer,
+        mimetype: "image/webp",
+        isAnimated: true
+      }, { quoted: msg });
+
+      if (result.soundBuffer?.length) {
+        await sock.sendMessage(jid, {
+          audio: result.soundBuffer,
+          mimetype: result.soundMimetype,
+          ptt: result.soundMimetype.includes("opus")
+        }, { quoted: msg });
+      } else {
+        await sock.sendMessage(jid, {
+          text: "⚠️ اسٹیکر بن گیا، لیکن ویڈیو کی آواز تیار نہیں ہو سکی۔"
+        }, { quoted: msg });
+      }
 
     } catch (err) {
       console.error("[SSTICKER ERROR]", err);
 
-      await sock.sendMessage(
-        jid,
-        { text: `❌ اسٹیکر نہیں بن سکا:\n${err.message}` },
-        { quoted: msg }
-      );
-
-    } finally {
-      try { fs.unlinkSync(input); } catch {}
-      try { fs.unlinkSync(output); } catch {}
+      await sock.sendMessage(jid, {
+        text: `❌ Sound Sticker نہیں بن سکا:\n${err.message}`
+      }, { quoted: msg });
     }
   }
 };
