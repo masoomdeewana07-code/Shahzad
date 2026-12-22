@@ -4,6 +4,7 @@ const path = require("path");
 const config = require("./config");
 const modeStore = require("./lib/modeStore");
 const { handleGroupUpdate } = require("./handlers/group");
+
 const {
   SessionManager,
   sanitizeSessionId,
@@ -16,7 +17,14 @@ function safeRequire(relPath) {
   try {
     return require(relPath);
   } catch (err) {
-    if (err?.code === "MODULE_NOT_FOUND") return null;
+    if (
+      err?.code === "MODULE_NOT_FOUND" &&
+      err?.message?.includes(relPath)
+    ) {
+      return null;
+    }
+
+    console.error(`[REQUIRE ERROR] ${relPath}:`, err?.message || err);
     throw err;
   }
 }
@@ -28,42 +36,76 @@ const messageHandlerMod =
 
 function loadCommandsFallback(commandsDir) {
   const map = new Map();
-  if (!fs.existsSync(commandsDir)) return map;
+
+  if (!fs.existsSync(commandsDir)) {
+    console.error("[LOADER] Commands folder not found:", commandsDir);
+    return map;
+  }
 
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
 
       if (entry.isDirectory()) {
-        if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+        if (
+          entry.name === "node_modules" ||
+          entry.name.startsWith(".")
+        ) continue;
+
         walk(full);
-      } else if (
-        entry.isFile() &&
-        entry.name.endsWith(".js") &&
-        !entry.name.startsWith("_")
-      ) {
-        try {
-          delete require.cache[require.resolve(full)];
-          const mod = require(full);
-          const cmd = mod?.default || mod;
+        continue;
+      }
 
-          if (cmd?.name && typeof cmd.execute === "function") {
-            const key = String(cmd.name).trim().toLowerCase();
-            if (!map.has(key)) map.set(key, cmd);
+      if (
+        !entry.isFile() ||
+        !entry.name.endsWith(".js") ||
+        entry.name.startsWith("_")
+      ) continue;
 
-            for (const alias of Array.isArray(cmd.aliases) ? cmd.aliases : []) {
-              const aKey = String(alias || "").trim().toLowerCase();
-              if (aKey && !map.has(aKey)) map.set(aKey, cmd);
-            }
-          }
-        } catch (err) {
-          console.warn(`[CMD SKIP] ${full}:`, err?.message || err);
+      try {
+        const resolved = require.resolve(full);
+        delete require.cache[resolved];
+
+        const mod = require(full);
+        const cmd = mod?.default || mod;
+
+        if (!cmd?.name || typeof cmd.execute !== "function") {
+          continue;
         }
+
+        const key = String(cmd.name).trim().toLowerCase();
+
+        if (!map.has(key)) {
+          map.set(key, cmd);
+        } else {
+          console.warn(`[LOADER] Duplicate command skipped: ${key}`);
+        }
+
+        for (const alias of Array.isArray(cmd.aliases) ? cmd.aliases : []) {
+          const aliasKey = String(alias || "").trim().toLowerCase();
+
+          if (!aliasKey) continue;
+
+          if (!map.has(aliasKey)) {
+            map.set(aliasKey, cmd);
+          } else {
+            console.warn(
+              `[LOADER] Duplicate alias skipped: ${aliasKey} on ${key}`
+            );
+          }
+        }
+      } catch (err) {
+        console.warn(
+          `[CMD SKIP] ${full}:`,
+          err?.message || err
+        );
       }
     }
   };
 
   walk(commandsDir);
+  console.log(`[LOADER] Fallback registry entries: ${map.size}`);
+
   return map;
 }
 
@@ -77,22 +119,72 @@ function resolveCommandLoader() {
 
   for (const rel of candidates) {
     const mod = safeRequire(rel);
+
     if (!mod) continue;
 
-    if (typeof mod.loadCommands === "function") return mod.loadCommands;
-    if (typeof mod === "function") return mod;
+    if (typeof mod.loadCommands === "function") {
+      console.log(`[LOADER] Using loadCommands from ${rel}`);
+
+      return {
+        source: rel,
+        load: mod.loadCommands
+      };
+    }
+
+    if (typeof mod === "function") {
+      console.log(`[LOADER] Using command loader ${rel}`);
+
+      return {
+        source: rel,
+        load: mod
+      };
+    }
 
     if (typeof mod.createCommandRegistry === "function") {
-      return () => mod.createCommandRegistry();
+      console.log(`[LOADER] Using registry factory ${rel}`);
+
+      return {
+        source: rel,
+        load: () => mod.createCommandRegistry()
+      };
     }
   }
 
-  return loadCommandsFallback;
+  console.warn("[LOADER] Using fallback command loader");
+
+  return {
+    source: "fallback",
+    load: loadCommandsFallback
+  };
 }
 
-async function dispatchIncomingMessage(sock, msg, commands, runtimeCtx, cfg) {
+function getCommandCount(registry) {
+  if (registry instanceof Map) {
+    return registry.size;
+  }
+
+  const primaryCount = Number(registry?.primaryCount) || 0;
+  const mapSize = Number(registry?.commands?.size) || 0;
+  const directSize = Number(registry?.size) || 0;
+
+  return Math.max(primaryCount, mapSize, directSize);
+}
+
+async function dispatchIncomingMessage(
+  sock,
+  msg,
+  commands,
+  runtimeCtx,
+  cfg
+) {
   if (typeof messageHandlerMod?.handleMessage === "function") {
-    return messageHandlerMod.handleMessage(sock, msg, commands, runtimeCtx, cfg);
+    return messageHandlerMod.handleMessage(
+      sock,
+      msg,
+      commands,
+      runtimeCtx,
+      cfg
+    );
   }
 
   if (typeof messageHandlerMod?.executeMessage === "function") {
@@ -104,15 +196,23 @@ async function dispatchIncomingMessage(sock, msg, commands, runtimeCtx, cfg) {
     });
   }
 
+  console.error("[MSG ERROR] No compatible message handler found.");
   return false;
 }
 
 function ensureBaseDirs(cfg = config) {
   const dirs = {
-    sessionsDir: cfg.sessionsDir || path.resolve(__dirname, "session"),
-    dataDir: cfg.dataDir || path.resolve(__dirname, "database"),
-    tempDir: cfg.tempDir || path.resolve(__dirname, "temp"),
-    publicDir: cfg.publicDir || path.resolve(__dirname, "web/public")
+    sessionsDir:
+      cfg.sessionsDir || path.resolve(__dirname, "session"),
+
+    dataDir:
+      cfg.dataDir || path.resolve(__dirname, "database"),
+
+    tempDir:
+      cfg.tempDir || path.resolve(__dirname, "temp"),
+
+    publicDir:
+      cfg.publicDir || path.resolve(__dirname, "web/public")
   };
 
   for (const dir of Object.values(dirs)) {
@@ -137,11 +237,50 @@ async function startBot(options = {}) {
     const modeState =
       typeof modeStore.getState === "function"
         ? modeStore.getState()
-        : { mode: config.botMode, prefix: config.prefix };
+        : {
+            mode: config.botMode,
+            prefix: config.prefix
+          };
 
     const commandsDir = path.resolve(__dirname, "commands");
-    const loadCommands = resolveCommandLoader();
-    const commands = loadCommands(commandsDir);
+
+    if (!fs.existsSync(commandsDir)) {
+      throw new Error(`Commands directory missing: ${commandsDir}`);
+    }
+
+    const loader = resolveCommandLoader();
+
+    let commands;
+
+    try {
+      commands = await loader.load(commandsDir);
+    } catch (err) {
+      console.error(
+        `[LOADER] ${loader.source} failed:`,
+        err?.stack || err
+      );
+
+      console.warn("[LOADER] Trying fallback loader...");
+
+      commands = loadCommandsFallback(commandsDir);
+    }
+
+    const commandCount = getCommandCount(commands);
+
+    console.log("[LOADER] Registry information:", {
+      source: loader.source,
+      primaryCount: commands?.primaryCount,
+      mapSize: commands?.commands?.size,
+      directSize: commands?.size,
+      loadedCount: commandCount,
+      errors: commands?.errors?.length || 0
+    });
+
+    if (commandCount === 0) {
+      console.error(
+        "[LOADER] WARNING: No commands registered. Check command exports and folder."
+      );
+    }
 
     const sessionManager =
       options.sessionManager ||
@@ -169,13 +308,19 @@ async function startBot(options = {}) {
         if (sock?.ev && !sock.__shahzadGroupEventsAttached) {
           sock.__shahzadGroupEventsAttached = true;
 
-          sock.ev.on("group-participants.update", async (update) => {
-            try {
-              await handleGroupUpdate(sock, update);
-            } catch (err) {
-              console.error("[GROUP UPDATE ERROR]", err?.message || err);
+          sock.ev.on(
+            "group-participants.update",
+            async (update) => {
+              try {
+                await handleGroupUpdate(sock, update);
+              } catch (err) {
+                console.error(
+                  "[GROUP UPDATE ERROR]",
+                  err?.message || err
+                );
+              }
             }
-          });
+          );
         }
       },
 
@@ -183,12 +328,21 @@ async function startBot(options = {}) {
         console.log(`[BOT] Session logged out: ${sessionId}`);
 
         if (typeof sessionManager.closeSession === "function") {
-          await sessionManager.closeSession(sessionId, true).catch(() => {});
+          try {
+            await sessionManager.closeSession(sessionId, true);
+          } catch (err) {
+            console.error(
+              "[SESSION CLOSE ERROR]",
+              err?.message || err
+            );
+          }
         }
       },
 
       onMessages: async (sessionId, sock, payload) => {
-        const list = Array.isArray(payload?.messages) ? payload.messages : [];
+        const list = Array.isArray(payload?.messages)
+          ? payload.messages
+          : [];
 
         for (const msg of list) {
           try {
@@ -196,18 +350,26 @@ async function startBot(options = {}) {
               sock,
               msg,
               commands,
-              { ...runtime, sessionId },
+              {
+                ...runtime,
+                sessionId
+              },
               config
             );
           } catch (err) {
-            console.error(`[MSG ERROR] ${sessionId}:`, err?.message || err);
+            console.error(
+              `[MSG ERROR] ${sessionId}:`,
+              err?.stack || err
+            );
           }
         }
       }
     };
 
     try {
-      if (typeof sessionManager.restoreSavedSessions === "function") {
+      if (
+        typeof sessionManager.restoreSavedSessions === "function"
+      ) {
         await sessionManager.restoreSavedSessions(handlers);
       }
 
@@ -216,7 +378,11 @@ async function startBot(options = {}) {
     } catch (err) {
       runtime.ready = false;
       runtime.lastError = err?.message || String(err);
-      console.error("[MAIN] Session restore failed:", runtime.lastError);
+
+      console.error(
+        "[MAIN] Session restore failed:",
+        err?.stack || err
+      );
     }
 
     cachedRuntime = {
@@ -225,7 +391,8 @@ async function startBot(options = {}) {
       commands,
       handlers,
       config,
-      dirs
+      dirs,
+      commandCount
     };
 
     return cachedRuntime;
@@ -246,12 +413,13 @@ async function main() {
       mode: config.botMode,
       prefix: config.prefix
     },
+
     sessionManager: null,
     handlers: null,
     commandCount: 0
   };
 
-  // Start the website first, even while WhatsApp is starting.
+  // Website starts before WhatsApp session restoration.
   await startHttpServer(stateRef);
 
   console.log("[MAIN] Website server started.");
@@ -262,15 +430,22 @@ async function main() {
     stateRef.runtime = bot.runtime;
     stateRef.sessionManager = bot.sessionManager;
     stateRef.handlers = bot.handlers;
-    stateRef.commandCount = bot.commands?.size || 0;
+    stateRef.commandCount = getCommandCount(bot.commands);
 
     console.log("[MAIN] SHAHZAD MD startup completed.");
-    console.log(`[MAIN] Commands loaded: ${stateRef.commandCount}`);
+    console.log(
+      `[MAIN] Commands loaded: ${stateRef.commandCount}`
+    );
   } catch (err) {
     stateRef.runtime.ready = false;
-    stateRef.runtime.lastError = err?.message || String(err);
+    stateRef.runtime.lastError =
+      err?.message || String(err);
 
-    console.error("[MAIN] Bot startup failed:", stateRef.runtime.lastError);
+    console.error(
+      "[MAIN] Bot startup failed:",
+      err?.stack || err
+    );
+
     console.log("[MAIN] Website remains available.");
   }
 }
@@ -285,7 +460,11 @@ module.exports = {
 
 if (require.main === module) {
   main().catch((err) => {
-    console.error("[FATAL STARTUP ERROR]", err?.stack || err);
+    console.error(
+      "[FATAL STARTUP ERROR]",
+      err?.stack || err
+    );
+
     process.exitCode = 1;
   });
 }
