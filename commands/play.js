@@ -5,7 +5,7 @@ module.exports = {
   name: "play",
   aliases: ["song", "playaudio", "audio"],
   category: "media",
-  description: "Download and send audio songs",
+  description: "Search and send authorized audio",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -16,50 +16,31 @@ module.exports = {
     ).trim();
 
     if (!query) {
-      await sock.sendMessage(
+      return sock.sendMessage(
         jid,
-        {
-          text:
-            "🎵 آڈیو گانا منگوانے کا طریقہ:\n\n" +
-            "مثال: `.play Arijit Singh song`"
-        },
+        { text: "🎵 مثال: .play song name" },
         { quoted: msg }
       );
-      return;
     }
 
     try {
-      await sock.sendMessage(
-        jid,
-        { text: "🎵 آڈیو گانا تلاش کیا جا رہا ہے، انتظار کریں..." },
-        { quoted: msg }
-      );
-
       const result = await fetchMediaFromApi(query, "audio");
-
-      if (!result?.buffer || !result.buffer.length) {
-        throw new Error("آڈیو فائل نہیں ملی۔");
-      }
 
       await sock.sendMessage(
         jid,
         {
           audio: result.buffer,
-          mimetype: result.mimetype || "audio/mpeg",
-          ptt: false,
-          fileName: `${result.title || query}.mp3`
+          mimetype: result.mimetype,
+          ptt: false
         },
         { quoted: msg }
       );
-
-    } catch (err) {
-      console.error("[PLAY ERROR]", err);
+    } catch (error) {
+      console.error("[PLAY ERROR]", error);
 
       await sock.sendMessage(
         jid,
-        {
-          text: `❌ آڈیو نہیں مل سکی:\n${err?.message || err}`
-        },
+        { text: "❌ آڈیو نہیں مل سکی۔ دوسرا نام آزمائیں۔" },
         { quoted: msg }
       );
     }
