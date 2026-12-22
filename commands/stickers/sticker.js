@@ -1,50 +1,75 @@
-const { createSticker } = require("../../lib/sticker");
+
+const {
+  imageBufferToSticker,
+  videoBufferToSoundSticker,
+  downloadMedia
+} = require("../../lib/sticker");
 
 module.exports = {
   name: "sticker",
   aliases: ["s", "st"],
   category: "sticker",
-  description: "Convert an image or video into a sticker",
+  description: "Create image or animated video stickers",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
-    const quoted = msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-
     if (!jid) return;
 
-    const mediaMessage =
-      quoted?.imageMessage ||
-      quoted?.videoMessage ||
-      msg?.message?.imageMessage ||
-      msg?.message?.videoMessage;
+    const quoted = msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const content = quoted || msg?.message || {};
+    const image = content.imageMessage;
+    const video = content.videoMessage;
 
-    if (!mediaMessage) {
-      await sock.sendMessage(jid, {
-        text: "🖼️ تصویر یا مختصر ویڈیو پر Reply کرکے `.s` لکھیں۔"
+    if (!image && !video) {
+      return sock.sendMessage(jid, {
+        text: "🖼️ تصویر یا ویڈیو پر Reply کرکے `.s` لکھیں۔"
       }, { quoted: msg });
-      return;
     }
 
     try {
-      const sticker = await createSticker(sock, msg, {
-        packname: "SHAHZAD MD",
-        author: "Shahzad Zakhmi 007"
-      });
-
-      if (!sticker) {
-        throw new Error("Sticker could not be generated.");
-      }
-
       await sock.sendMessage(jid, {
-        sticker,
-        isAnimated: Boolean(mediaMessage.videoMessage)
+        text: "⏳ SHAHZAD MD اسٹیکر بنا رہا ہے..."
       }, { quoted: msg });
 
-    } catch (err) {
-      console.error("[STICKER ERROR]", err?.message || err);
+      const options = {
+        packname: "SHAHZAD MD",
+        author: "Shahzad Zakhmi 007"
+      };
+
+      if (image) {
+        const buffer = await downloadMedia(image, "image");
+        const sticker = await imageBufferToSticker(buffer, options);
+
+        await sock.sendMessage(jid, {
+          sticker,
+          mimetype: "image/webp"
+        }, { quoted: msg });
+
+        return;
+      }
+
+      const buffer = await downloadMedia(video, "video");
+      const result = await videoBufferToSoundSticker(buffer, options);
 
       await sock.sendMessage(jid, {
-        text: `❌ اسٹیکر نہیں بن سکا: ${err.message}`
+        sticker: result.stickerBuffer,
+        mimetype: "image/webp",
+        isAnimated: true
+      }, { quoted: msg });
+
+      if (result.soundBuffer?.length) {
+        await sock.sendMessage(jid, {
+          audio: result.soundBuffer,
+          mimetype: result.soundMimetype,
+          ptt: result.soundMimetype.includes("opus")
+        }, { quoted: msg });
+      }
+
+    } catch (err) {
+      console.error("[STICKER ERROR]", err);
+
+      await sock.sendMessage(jid, {
+        text: `❌ اسٹیکر نہیں بن سکا:\n${err.message}`
       }, { quoted: msg });
     }
   }
