@@ -1,16 +1,28 @@
 
-
 const config = require("../config");
 
 let sendVoicePayload = null;
+
 try {
-  ({ sendVoicePayload } = require("../lib/voiceHelper"));
-} catch (_) {}
+  const voiceHelper = require("../lib/voiceHelper");
+
+  sendVoicePayload = voiceHelper.sendVoicePayload;
+
+  console.log("[MENU VOICE CHECK]", {
+    path: require.resolve("../lib/voiceHelper"),
+    sendVoicePayload: typeof sendVoicePayload
+  });
+} catch (error) {
+  console.error("[MENU VOICE LOAD ERROR]", error);
+}
 
 let botControl = null;
+
 try {
   botControl = require("../lib/botControl");
-} catch (_) {}
+} catch (error) {
+  console.error("[MENU CONTROL LOAD ERROR]", error.message);
+}
 
 const READ_MORE = "\u200e".repeat(4001);
 
@@ -23,7 +35,8 @@ const DEFAULT_CHANNEL_URL =
 function getControlStoreSafe() {
   try {
     return botControl?.ensureControlStore?.() || null;
-  } catch (_) {
+  } catch (error) {
+    console.error("[MENU CONTROL ERROR]", error);
     return null;
   }
 }
@@ -49,6 +62,7 @@ function getDynamicCommandCount(ctx = {}) {
 
 function formatUptimeShort(sec = process.uptime()) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
+
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ${s % 60}s`;
 }
 
@@ -64,7 +78,11 @@ function buildSections(prefix) {
     },
     {
       title: "🎨 STICKERS & CONVERTER",
-      cmds: ["sticker", "s", "ssticker", "tomp3", "audioconvert", "take", "steal", "circle", "round", "crop", "blur", "emojimix", "tovideo"]
+      cmds: [
+        "sticker", "s", "ssticker", "tomp3", "audioconvert",
+        "take", "steal", "circle", "round", "crop", "blur",
+        "emojimix", "tovideo"
+      ]
     },
     {
       title: "🔓 VIEW ONCE",
@@ -76,7 +94,10 @@ function buildSections(prefix) {
     },
     {
       title: "🔎 SEARCH & SOCIAL",
-      cmds: ["yts", "tiktok", "ig", "fb", "tts", "photo", "wiki", "define", "weather", "translate", "qr", "github"]
+      cmds: [
+        "yts", "tiktok", "ig", "fb", "tts", "photo",
+        "wiki", "define", "weather", "translate", "qr", "github"
+      ]
     },
     {
       title: "⚙️ MODE & REACT",
@@ -84,11 +105,19 @@ function buildSections(prefix) {
     },
     {
       title: "👢 KICK & TAG SUITE",
-      cmds: ["k", "kick", "kickwarn", "ghostkick", "kickall", "kicknonadmins", "kickbots", "tagall", "tagallnum", "listall", "admins"]
+      cmds: [
+        "k", "kick", "kickwarn", "ghostkick", "kickall",
+        "kicknonadmins", "kickbots", "tagall", "tagallnum",
+        "listall", "admins"
+      ]
     },
     {
       title: "⛔ BAN & GUARD SUITE",
-      cmds: ["ban", "unban", "banlist", "clearbans", "checkban", "gban", "globalban", "unglobalban", "gbanlist", "bangroup", "ungroup", "bannedgroups"]
+      cmds: [
+        "ban", "unban", "banlist", "clearbans", "checkban",
+        "gban", "globalban", "unglobalban", "gbanlist",
+        "bangroup", "ungroup", "bannedgroups"
+      ]
     },
     {
       title: "➕ ADD & QUEUE SUITE",
@@ -96,19 +125,33 @@ function buildSections(prefix) {
     },
     {
       title: "👥 GROUP MANAGEMENT",
-      cmds: ["link", "warn", "unwarn", "warns", "promote", "demote", "open", "close", "glink", "revoke", "hidetag", "report", "welcome", "goodbye", "setdesc", "setsubject", "tagadmin"]
+      cmds: [
+        "link", "warn", "unwarn", "warns", "promote", "demote",
+        "open", "close", "glink", "revoke", "hidetag", "report",
+        "welcome", "goodbye", "setdesc", "setsubject", "tagadmin"
+      ]
     },
     {
       title: "🎭 FUN & VIBES",
-      cmds: ["quote", "fact", "joke", "shayari", "roast", "ship", "rate", "truth", "dare", "8ball", "hack", "emoji"]
+      cmds: [
+        "quote", "fact", "joke", "shayari", "roast",
+        "ship", "rate", "truth", "dare", "8ball", "hack", "emoji"
+      ]
     },
     {
       title: "🧰 TEXT & FREE TOOLS",
-      cmds: ["calc", "coin", "dice", "time", "reverse", "upper", "lower", "count", "encode", "decode", "uuid", "password", "shorturl"]
+      cmds: [
+        "calc", "coin", "dice", "time", "reverse", "upper",
+        "lower", "count", "encode", "decode", "uuid",
+        "password", "shorturl"
+      ]
     },
     {
       title: "🩺 TECH & DIAGNOSTICS",
-      cmds: ["sysinfo", "envcheck", "apicheck", "ffmpegcheck", "audiocheck", "cmdlist", "gc"]
+      cmds: [
+        "sysinfo", "envcheck", "apicheck", "ffmpegcheck",
+        "audiocheck", "cmdlist", "gc"
+      ]
     }
   ];
 
@@ -117,14 +160,14 @@ function buildSections(prefix) {
   return sections.map(section => ({
     title: section.title,
     cmds: section.cmds
-      .map(c => String(c).trim().toLowerCase())
-      .filter(c => {
-        if (!c || seen.has(c)) return false;
-        seen.add(c);
+      .map(command => String(command).trim().toLowerCase())
+      .filter(command => {
+        if (!command || seen.has(command)) return false;
+        seen.add(command);
         return true;
       })
-      .map(c => `${prefix}${c}`)
-  })).filter(s => s.cmds.length);
+      .map(command => `${prefix}${command}`)
+  })).filter(section => section.cmds.length > 0);
 }
 
 module.exports = {
@@ -135,10 +178,12 @@ module.exports = {
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
+
     if (!jid) return;
 
     const prefix = ctx.prefix || config.prefix || ".";
     const botName = config.botName || "SHAHZAD MD";
+
     const store = getControlStoreSafe();
 
     const mode = String(
@@ -149,15 +194,20 @@ module.exports = {
     const counts = getDynamicCommandCount(ctx);
 
     const channelUrl =
-      process.env.CHANNEL_URL || config.channelUrl || DEFAULT_CHANNEL_URL;
+      process.env.CHANNEL_URL ||
+      config.channelUrl ||
+      DEFAULT_CHANNEL_URL;
 
     const dpUrl =
-      process.env.MENU_DP_URL || config.menuDpUrl || DEFAULT_DP_URL;
+      process.env.MENU_DP_URL ||
+      config.menuDpUrl ||
+      DEFAULT_DP_URL;
 
     const sections = buildSections(prefix);
 
     const totalListed = sections.reduce(
-      (sum, section) => sum + section.cmds.length, 0
+      (sum, section) => sum + section.cmds.length,
+      0
     );
 
     const loadedText = counts.primary === null
@@ -196,8 +246,8 @@ module.exports = {
       `_Powered by ${botName}_`
     );
 
-    // ALL command sections and footer are after the Read More marker.
-    const menuText = header + READ_MORE + "\n" + bodyLines.join("\n");
+    const menuText =
+      header + READ_MORE + "\n" + bodyLines.join("\n");
 
     let sentImage = false;
 
@@ -211,6 +261,7 @@ module.exports = {
           },
           { quoted: msg }
         );
+
         sentImage = true;
       } catch (error) {
         console.error("[MENU IMAGE ERROR]", error);
@@ -225,12 +276,26 @@ module.exports = {
       );
     }
 
+    // Send menu voice after the menu message.
     if (typeof sendVoicePayload === "function") {
       try {
-        await sendVoicePayload(sock, jid, "menu", msg);
+        const result = await sendVoicePayload(
+          sock,
+          jid,
+          "menu",
+          msg
+        );
+
+        if (!result) {
+          console.error("[MENU VOICE] Voice was not sent.");
+        }
       } catch (error) {
         console.error("[MENU VOICE ERROR]", error);
       }
+    } else {
+      console.error(
+        "[MENU VOICE] sendVoicePayload is not available. Check lib/voiceHelper.js exports."
+      );
     }
   }
 };
