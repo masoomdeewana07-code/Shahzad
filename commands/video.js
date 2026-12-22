@@ -1,11 +1,24 @@
-
 const { fetchMediaFromApi } = require("../lib/mediaDownloader");
+
+function searchReply(results) {
+  if (!Array.isArray(results) || !results.length) return "";
+
+  return [
+    "🎬 متعلقہ ویڈیو سرچ نتائج",
+    "",
+    ...results.slice(0, 6).map((item, index) =>
+      `${index + 1}. ${item.title}\n${item.duration ? `⏱️ ${item.duration}\n` : ""}${item.url}`
+    ),
+    "",
+    "نوٹ: یہ سرچ لنکس ہیں؛ صرف مجاز/آفیشل مواد ہی ڈاؤنلوڈ کیا جا سکتا ہے۔"
+  ].join("\n");
+}
 
 module.exports = {
   name: "video",
-  aliases: [],
+  aliases: ["playvideo", "ytmp4"],
   category: "media",
-  description: "Search and send authorized video",
+  description: "Search and send licensed video; otherwise show regional source links",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -18,7 +31,7 @@ module.exports = {
     if (!query) {
       return sock.sendMessage(
         jid,
-        { text: "🎬 مثال: .video video name" },
+        { text: "🎬 مثال: .video پنجابی گانا" },
         { quoted: msg }
       );
     }
@@ -35,11 +48,14 @@ module.exports = {
         { quoted: msg }
       );
     } catch (error) {
-      console.error("[VIDEO ERROR]", error);
+      console.error("[VIDEO ERROR]", error?.message || error);
+
+      const reply = searchReply(error.searchResults) ||
+        "❌ مجاز ویڈیو فائل نہیں ملی۔ گانے یا ویڈیو کا نام بدل کر دوبارہ کوشش کریں۔";
 
       await sock.sendMessage(
         jid,
-        { text: "❌ ویڈیو نہیں مل سکی۔ دوسرا نام آزمائیں۔" },
+        { text: reply },
         { quoted: msg }
       );
     }
