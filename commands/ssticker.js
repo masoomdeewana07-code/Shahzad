@@ -1,29 +1,41 @@
 const {
   videoBufferToSoundSticker,
-  downloadMedia
+  downloadMedia,
+  MAX_SOUND_SECONDS
 } = require("../lib/sticker");
 
 module.exports = {
   name: "ssticker",
-  aliases: ["soundsticker", "sclip", "as"],
+  aliases: ["soundsticker", "sclip", "as", "ss", "speaker"],
   category: "stickers",
-  description: "Animated sticker with separate voice audio",
+  description: "Create a native WhatsApp animated sound sticker from a video",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
     const quoted =
-      msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+      msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage ||
+      msg?.message?.imageMessage?.contextInfo?.quotedMessage ||
+      msg?.message?.videoMessage?.contextInfo?.quotedMessage;
 
-    const video = quoted?.videoMessage;
+    const currentVideo = msg?.message?.videoMessage;
+    const video = currentVideo || quoted?.videoMessage;
 
     if (!video) {
       return sock.sendMessage(
         jid,
         {
-          text: "🎬 ویڈیو پر Reply کرکے `.ssticker` لکھیں۔"
+          text: "🎬 ویڈیو بھیج کر `.ssticker` لکھیں یا ویڈیو پر Reply کرکے `.ssticker` لکھیں۔\n🔊 ویڈیو کی آواز بھی اسی Sound Sticker میں شامل ہوگی۔"
         },
+        { quoted: msg }
+      );
+    }
+
+    if (jid === "status@broadcast" || jid.endsWith("@newsletter")) {
+      return sock.sendMessage(
+        jid,
+        { text: "Sound Sticker صرف عام چیٹ یا گروپ میں بھیجا جا سکتا ہے۔" },
         { quoted: msg }
       );
     }
@@ -32,67 +44,53 @@ module.exports = {
       await sock.sendMessage(
         jid,
         {
-          text: "🎞️ Animated Sound Sticker تیار ہو رہا ہے..."
+          text: "🎞️ ویڈیو سے اصل Sound Sticker تیار ہو رہا ہے۔ براہِ کرم انتظار کریں..."
         },
         { quoted: msg }
       );
 
       const buffer = await downloadMedia(video, "video");
 
-      if (!buffer || !buffer.length) {
-        throw new Error("ویڈیو خالی ہے۔");
+      if (!buffer?.length) {
+        throw new Error("ویڈیو ڈاؤنلوڈ نہیں ہو سکی۔");
       }
 
-      const result = await videoBufferToSoundSticker(
-        buffer,
-        {
-          packname: "SHAHZAD MD",
-          author: "Shahzad Zakhmi 007",
-          maxDurationSec: 8,
-          soundDurationSec: 10
-        }
-      );
+      const result = await videoBufferToSoundSticker(buffer, {
+        packname: "SHAHZAD MD",
+        author: "Shahzad Zakhmi 007",
+        maxDurationSec: MAX_SOUND_SECONDS,
+        emojis: ["🔊"]
+      });
 
       await sock.sendMessage(
         jid,
         {
           sticker: result.stickerBuffer,
-          mimetype: "image/webp",
+          sound: result.soundBuffer,
           isAnimated: true
         },
         { quoted: msg }
       );
 
-      if (result.soundBuffer?.length) {
+      if (result.durationSec < MAX_SOUND_SECONDS) {
         await sock.sendMessage(
           jid,
           {
-            audio: result.soundBuffer,
-            mimetype: result.soundMimetype,
-            ptt: result.soundMimetype.includes("opus")
-          },
-          { quoted: msg }
-        );
-      } else {
-        await sock.sendMessage(
-          jid,
-          {
-            text: "⚠️ اسٹیکر بن گیا، لیکن ویڈیو کی آواز تیار نہیں ہو سکی۔"
+            text: `✅ Sound Sticker تیار ہے۔ فائل سائز کی حد کے باعث دورانیہ ${result.durationSec} سیکنڈ رکھا گیا۔`
           },
           { quoted: msg }
         );
       }
-
     } catch (err) {
-      console.error("[SSTICKER ERROR]", err);
+      console.error("[SSTICKER ERROR]", err?.stack || err);
 
       await sock.sendMessage(
         jid,
         {
-          text: `❌ Sound Sticker نہیں بن سکا:\n${err.message}`
+          text: `❌ Sound Sticker نہیں بن سکا:\n${err?.message || "نامعلوم خرابی"}`
         },
         { quoted: msg }
-      );
+      ).catch(() => {});
     }
   }
 };
