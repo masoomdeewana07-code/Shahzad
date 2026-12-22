@@ -2,10 +2,10 @@
 const { fetchMediaFromApi } = require("../lib/mediaDownloader");
 
 module.exports = {
-  name: "video",
-  aliases: [],
+  name: "play",
+  aliases: ["song", "playaudio", "audio"],
   category: "media",
-  description: "Download and send video songs",
+  description: "Search and send authorized audio",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -16,49 +16,31 @@ module.exports = {
     ).trim();
 
     if (!query) {
-      await sock.sendMessage(
+      return sock.sendMessage(
         jid,
-        {
-          text:
-            "🎬 ویڈیو گانا منگوانے کا طریقہ:\n\n" +
-            "مثال: `.video Arijit Singh song`"
-        },
+        { text: "🎵 مثال: .play song name" },
         { quoted: msg }
       );
-      return;
     }
 
     try {
-      await sock.sendMessage(
-        jid,
-        { text: "🎬 ویڈیو گانا تلاش کیا جا رہا ہے، انتظار کریں..." },
-        { quoted: msg }
-      );
-
-      const result = await fetchMediaFromApi(query, "video");
-
-      if (!result?.buffer || !result.buffer.length) {
-        throw new Error("ویڈیو فائل نہیں ملی۔");
-      }
+      const result = await fetchMediaFromApi(query, "audio");
 
       await sock.sendMessage(
         jid,
         {
-          video: result.buffer,
-          mimetype: result.mimetype || "video/mp4",
-          caption: result.title || query
+          audio: result.buffer,
+          mimetype: result.mimetype,
+          ptt: false
         },
         { quoted: msg }
       );
-
-    } catch (err) {
-      console.error("[VIDEO ERROR]", err);
+    } catch (error) {
+      console.error("[PLAY ERROR]", error);
 
       await sock.sendMessage(
         jid,
-        {
-          text: `❌ ویڈیو نہیں مل سکی:\n${err?.message || err}`
-        },
+        { text: "❌ آڈیو نہیں مل سکی۔ دوسرا نام آزمائیں۔" },
         { quoted: msg }
       );
     }
