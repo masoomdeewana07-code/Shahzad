@@ -1,126 +1,280 @@
+
+const DEFAULT_EMOJI = "⚡";
+
+const EMOJI_COLLECTION = [
+  "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😍 🥰 😘 😋 😎 🤩 🥳",
+  "🤔 🫡 🤨 🧐 😐 😑 😶 🙄 😏 😒 😴 🤤 😪 😮 😯 😲 🥺 😢 😭 😤 😡 🤬",
+  "👍 👎 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 🖖 👋",
+  "👏 🙌 👐 🤲 🤝 🙏 💪 🦾 🫶 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❤️‍🔥",
+  "🔥 💯 ⭐ 🌟 ✨ ⚡ 💥 💫 💦 💨 🌈 ☀️ 🌙 🌍 🌎 🌏 ☁️ ❄️ ☃️ 🌊",
+  "🎉 🎊 🎁 🏆 🥇 🥈 🥉 🎯 🎮 🎲 🎵 🎶 🎤 🎧 🎬 📸 📱 💻 🔔",
+  "🚀 ✈️ 🚗 🏎️ 🏍️ 🚲 🚌 🚓 🚑 🚒 🚜 🚂 🚢 ⚓ 🛸",
+  "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🦋",
+  "🍎 🍊 🍋 🍉 🍇 🍓 🥭 🍍 🍌 🍒 🍑 🥑 🍕 🍔 🍟 🌭 🍿 🍩 🍫 ☕",
+  "✅ ☑️ ✔️ ❌ ❎ ⚠️ 🚫 ⛔ 🔞 ♻️ 🔰 🆗 🆕 🆒 🆙 🆓 💠 🔷 🔶",
+  "👑 💎 💰 💵 💸 🪙 🔑 🔒 🔓 🛡️ ⚔️ 🏹 🎖️ 🏅",
+  "💬 🗨️ 💭 🗯️ 📢 📣 📌 📍 📝 📚 📖 📦 📫 📩 📧"
+];
+
+function getArgs(ctx) {
+  if (Array.isArray(ctx?.args)) return ctx.args;
+
+  const text = String(ctx?.argsText || "").trim();
+  return text ? text.split(/\s+/) : [];
+}
+
 module.exports = {
   name: "react",
   aliases: ["autoreact", "rx"],
   category: "owner",
   ownerOnly: true,
-  description: "Auto-react on/off, auto/fixed mode, and custom per-command emoji",
 
-  async execute(sock, msg, ctx) {
-    const { jid, args, getReactSettings, setReactSettings } = ctx;
-    const sub = (args[0] || "").toLowerCase();
-    const current = getReactSettings();
+  description: "Control automatic WhatsApp command reactions",
 
-    if (!sub) {
-      const customCount = Object.keys(current.customMap || {}).length;
-      await sock.sendMessage(
+  async execute(sock, msg, ctx = {}) {
+    const jid = ctx?.jid || msg?.key?.remoteJid;
+    if (!jid) return;
+
+    const send = async text => {
+      return sock.sendMessage(
         jid,
-        {
-          text:
-            `*Auto React Status*\n` +
-            `State: *${current.enabled ? "ON" : "OFF"}*\n` +
-            `Mode: *${current.mode.toUpperCase()}*\n` +
-            `Default Emoji: ${current.emoji}\n` +
-            `Custom Commands: *${customCount}*\n\n` +
-            `*استعمال:*\n` +
-            `• \`.react on\` / \`.react off\`\n` +
-            `• \`.react auto\` (ہر کمانڈ کا الگ ایموجی)\n` +
-            `• \`.react fixed 🔥\` (سب کمانڈز پر ایک ایموجی)\n` +
-            `• \`.react set sticker 🔥\` (کسی کمانڈ کا ایموجی سیٹ کریں)\n` +
-            `• \`.react list\` (کسٹم ایموجیز دیکھیں)`
-        },
+        { text },
         { quoted: msg }
       );
-      return;
-    }
+    };
 
-    if (sub === "on" || sub === "enable") {
-      const updated = setReactSettings({ enabled: true });
-      await sock.sendMessage(
-        jid,
-        { text: `Auto-react *ON* ہو گیا (Mode: *${updated.mode.toUpperCase()}*).` },
-        { quoted: msg }
-      );
-      return;
-    }
-
-    if (sub === "off" || sub === "disable") {
-      setReactSettings({ enabled: false });
-      await sock.sendMessage(
-        jid,
-        { text: `Auto-react *OFF* ہو گیا ہے۔` },
-        { quoted: msg }
-      );
-      return;
-    }
-
-    if (sub === "auto") {
-      setReactSettings({ mode: "auto", enabled: true });
-      await sock.sendMessage(
-        jid,
-        { text: `React mode *AUTO* ہو گیا — اب ہر کمانڈ پر اسی حساب سے ایموجی لگے گا۔` },
-        { quoted: msg }
-      );
-      return;
-    }
-
-    if (sub === "fixed") {
-      const emoji = args[1] || current.emoji || "⚡";
-      setReactSettings({ mode: "fixed", emoji, enabled: true });
-      await sock.sendMessage(
-        jid,
-        { text: `React mode *FIXED* ہو گیا — اب سب کمانڈز پر ${emoji} لگے گا۔` },
-        { quoted: msg }
-      );
-      return;
-    }
-
-    if (sub === "set") {
-      const targetCmd = (args[1] || "").toLowerCase().replace(/^\./, "");
-      const emoji = args[2];
-      if (!targetCmd || !emoji) {
-        await sock.sendMessage(
-          jid,
-          { text: `Usage: \`.react set <command> <emoji>\`\nExample: \`.react set sticker 🔥\`` },
-          { quoted: msg }
+    try {
+      if (
+        typeof ctx.getReactSettings !== "function" ||
+        typeof ctx.setReactSettings !== "function"
+      ) {
+        return send(
+          "❌ React settings are not connected.\n" +
+          "Please connect getReactSettings and setReactSettings in the main handler."
         );
-        return;
       }
 
-      const customMap = { ...(current.customMap || {}), [targetCmd]: emoji };
-      setReactSettings({ customMap, mode: "auto", enabled: true });
-      await sock.sendMessage(
-        jid,
-        { text: `کمانڈ *.${targetCmd}* کا ری ایکٹ ایموجی ${emoji} سیٹ ہو گیا ہے۔` },
-        { quoted: msg }
-      );
-      return;
-    }
+      const args = getArgs(ctx);
+      const sub = String(args[0] || "").toLowerCase();
+      const current = ctx.getReactSettings() || {};
 
-    if (sub === "list") {
-      const entries = Object.entries(current.customMap || {});
-      if (!entries.length) {
-        await sock.sendMessage(
-          jid,
-          { text: `ابھی کوئی کسٹم ایموجی سیٹ نہیں ہے۔ ڈیفالٹ آٹو میپنگ چل رہی ہے۔` },
-          { quoted: msg }
+      // STATUS
+      if (!sub || sub === "status") {
+        const customCount = Object.keys(
+          current.customMap || {}
+        ).length;
+
+        return send(
+          "╭━━〔 ⚡ AUTO REACT 〕━━╮\n\n" +
+          `Status: *${current.enabled ? "ON 🟢" : "OFF 🔴"}*\n` +
+          `Mode: *${String(current.mode || "auto").toUpperCase()}*\n` +
+          `Default Emoji: ${current.emoji || DEFAULT_EMOJI}\n` +
+          `Custom Commands: *${customCount}*\n\n` +
+          "Commands:\n" +
+          "• .react on\n" +
+          "• .react off\n" +
+          "• .react auto\n" +
+          "• .react fixed 🔥\n" +
+          "• .react set sticker 😂\n" +
+          "• .react remove sticker\n" +
+          "• .react list\n" +
+          "• .react emojis\n" +
+          "• .react status\n\n" +
+          "╰━━━━━━━━━━━━━━━━━━━━╯"
         );
-        return;
       }
-      const lines = entries.map(([k, v]) => `• \`.${k}\` → ${v}`).join("\n");
-      await sock.sendMessage(
-        jid,
-        { text: `*Custom Command Reactions*\n\n${lines}` },
-        { quoted: msg }
-      );
-      return;
-    }
 
-    // اگر سیدھا ایموجی لکھا جائے جیسے .react 🔥
-    const updated = setReactSettings({ emoji: args[0], mode: "fixed", enabled: true });
-    await sock.sendMessage(
-      jid,
-      { text: `Default reaction emoji بدل کر ${updated.emoji} (FIXED mode) کر دیا گیا ہے۔` },
-      { quoted: msg }
-    );
+      // ON
+      if (["on", "enable"].includes(sub)) {
+        const updated = ctx.setReactSettings({
+          enabled: true
+        }) || {};
+
+        return send(
+          `✅ Auto React is now *ON*.\nMode: *${String(
+            updated.mode || current.mode || "auto"
+          ).toUpperCase()}*`
+        );
+      }
+
+      // OFF
+      if (["off", "disable"].includes(sub)) {
+        ctx.setReactSettings({
+          enabled: false
+        });
+
+        return send("🔴 Auto React is now *OFF*.");
+      }
+
+      // AUTO MODE
+      if (sub === "auto") {
+        ctx.setReactSettings({
+          mode: "auto",
+          enabled: true
+        });
+
+        return send(
+          "⚡ React mode changed to *AUTO*.\n" +
+          "Automatic reactions are ON."
+        );
+      }
+
+      // FIXED MODE
+      if (sub === "fixed") {
+        const emoji = args.slice(1).join(" ").trim() ||
+          current.emoji ||
+          DEFAULT_EMOJI;
+
+        if (emoji.length > 32) {
+          return send("❌ Emoji selection is too long.");
+        }
+
+        ctx.setReactSettings({
+          mode: "fixed",
+          emoji,
+          enabled: true
+        });
+
+        return send(
+          `✅ Fixed reaction enabled.\nEmoji: ${emoji}`
+        );
+      }
+
+      // CUSTOM COMMAND EMOJI
+      if (sub === "set") {
+        const targetCmd = String(args[1] || "")
+          .toLowerCase()
+          .replace(/^\./, "")
+          .trim();
+
+        const emoji = args.slice(2).join(" ").trim();
+
+        if (!targetCmd || !emoji) {
+          return send(
+            "Usage:\n.react set sticker 🔥\n.react set play 🎵"
+          );
+        }
+
+        if (!/^[a-z0-9_-]+$/i.test(targetCmd)) {
+          return send("❌ Invalid command name.");
+        }
+
+        if (emoji.length > 32) {
+          return send("❌ Emoji selection is too long.");
+        }
+
+        const customMap = {
+          ...(current.customMap || {}),
+          [targetCmd]: emoji
+        };
+
+        ctx.setReactSettings({
+          customMap,
+          mode: "auto",
+          enabled: true
+        });
+
+        return send(
+          `✅ Custom reaction saved.\n` +
+          `Command: *.${targetCmd}*\n` +
+          `Reaction: ${emoji}`
+        );
+      }
+
+      // REMOVE CUSTOM EMOJI
+      if (sub === "remove" || sub === "delete") {
+        const targetCmd = String(args[1] || "")
+          .toLowerCase()
+          .replace(/^\./, "")
+          .trim();
+
+        if (!targetCmd) {
+          return send("Usage: .react remove sticker");
+        }
+
+        const customMap = {
+          ...(current.customMap || {})
+        };
+
+        if (!Object.prototype.hasOwnProperty.call(
+          customMap,
+          targetCmd
+        )) {
+          return send(
+            `❌ No custom reaction found for *.${targetCmd}*.`
+          );
+        }
+
+        delete customMap[targetCmd];
+
+        ctx.setReactSettings({ customMap });
+
+        return send(
+          `✅ Custom reaction removed for *.${targetCmd}*.`
+        );
+      }
+
+      // LIST CUSTOM REACTIONS
+      if (sub === "list") {
+        const entries = Object.entries(
+          current.customMap || {}
+        );
+
+        if (!entries.length) {
+          return send(
+            "No custom reactions saved yet.\n" +
+            "Example: .react set sticker 🔥"
+          );
+        }
+
+        const lines = entries.map(
+          ([command, emoji]) => `• .${command} → ${emoji}`
+        );
+
+        return send(
+          "*CUSTOM COMMAND REACTIONS*\n\n" +
+          lines.join("\n")
+        );
+      }
+
+      // EMOJI COLLECTION
+      if (sub === "emojis" || sub === "emoji") {
+        return send(
+          "╭━━〔 😀 EMOJI COLLECTION 〕━━╮\n\n" +
+          EMOJI_COLLECTION.join("\n\n") +
+          "\n\n━━━━━━━━━━━━━━━━━━━━\n" +
+          "You can also use any emoji from your phone keyboard.\n" +
+          "Example: .react fixed 🥰\n" +
+          "╰━━━━━━━━━━━━━━━━━━━━╯"
+        );
+      }
+
+      // DIRECT EMOJI
+      if (args.length && sub.length <= 32) {
+        const emoji = args.join(" ").trim();
+
+        ctx.setReactSettings({
+          emoji,
+          mode: "fixed",
+          enabled: true
+        });
+
+        return send(
+          `✅ Default reaction updated.\n` +
+          `Emoji: ${emoji}\nMode: FIXED`
+        );
+      }
+
+      return send(
+        "❌ Unknown option.\nType *.react* to see all commands."
+      );
+
+    } catch (error) {
+      console.error("[REACT COMMAND ERROR]", error);
+
+      return send(
+        "❌ React settings could not be updated. Check the main handler."
+      );
+    }
   }
 };
