@@ -1,78 +1,177 @@
+
 const warnings = new Map();
+
+function normalizeJid(jid = "") {
+  return String(jid).split(":")[0];
+}
+
+function isAdmin(participant) {
+  return ["admin", "superadmin"].includes(
+    participant?.admin
+  );
+}
+
+function getTarget(msg) {
+  const context =
+    msg?.message?.extendedTextMessage?.contextInfo ||
+    msg?.message?.imageMessage?.contextInfo ||
+    msg?.message?.videoMessage?.contextInfo ||
+    {};
+
+  return (
+    context.mentionedJid?.[0] ||
+    context.participant ||
+    null
+  );
+}
 
 module.exports = {
   name: "rules",
   aliases: ["invitelink", "warn"],
   category: "group",
-  description: "Group rules, invite link, and session warning counter",
+  description: "Group rules, invite link, and warning system",
 
-  async execute(sock, msg, ctx) {
+  async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const cmd = String(ctx?.commandName || "rules").toLowerCase();
+    const cmd = String(
+      ctx?.commandName || "rules"
+    ).toLowerCase();
+
     const isGroup = jid.endsWith("@g.us");
 
-    if (cmd === "rules") {
-      const rulesText =
-        process.env.GROUP_RULES ||
-        [
-          "📜 *GROUP RULES*",
-          "1. Spam aur unnecessary links mana hain.",
-          "2. Sab members ki respect karein.",
-          "3. Commands ka sahi use karein."
-        ].join("\n");
-      await sock.sendMessage(jid, { text: rulesText }, { quoted: msg });
-      return;
-    }
+    const send = async (text, extra = {}) => {
+      return sock.sendMessage(
+        jid,
+        { text, ...extra },
+        { quoted: msg }
+      );
+    };
 
-    if (cmd === "invitelink") {
-      if (!isGroup) {
-        await sock.sendMessage(jid, { text: "Yeh command sirf group mein kaam karti hai." }, { quoted: msg });
-        return;
+    try {
+      // GROUP RULES
+      if (cmd === "rules") {
+        const rulesText =
+          process.env.GROUP_RULES ||
+          [
+            "╭━━〔 📜 GROUP RULES 〕━━╮",
+            "",
+            "1. No spam or unnecessary links.",
+            "2. Respect all group members.",
+            "3. Use bot commands responsibly.",
+            "4. Follow group admin instructions.",
+            "5. Keep the group friendly.",
+            "",
+            "╰━━━━━━━━━━━━━━━━━━━━╯",
+            "SHAHZAD MD"
+          ].join("\n");
+
+        return send(rulesText);
       }
-      try {
+
+      // GROUP INVITE LINK
+      if (cmd === "invitelink") {
+        if (!isGroup) {
+          return send(
+            "❌ This command only works in groups."
+          );
+        }
+
+        const metadata = await sock.groupMetadata(jid);
+        const botJid = normalizeJid(sock.user?.id);
+
+        const botParticipant =
+          metadata.participants?.find(
+            p => normalizeJid(p.id) === botJid
+          );
+
+        if (!isAdmin(botParticipant)) {
+          return send(
+            "❌ The bot must be a group admin to get the invite link."
+          );
+        }
+
         const code = await sock.groupInviteCode(jid);
-        await sock.sendMessage(
-          jid,
-          { text: `🔗 *Group Link:* https://chat.whatsapp.com/${code}` },
-          { quoted: msg }
-        );
-      } catch (err) {
-        await sock.sendMessage(
-          jid,
-          { text: `Link nahi nikal saka (bot ko admin banayein): ${err.message}` },
-          { quoted: msg }
+
+        return send(
+          `🔗 *GROUP INVITE LINK*\n\nhttps://chat.whatsapp.com/${code}`
         );
       }
-      return;
+
+      // WARN SYSTEM
+      if (cmd === "warn") {
+        if (!isGroup) {
+          return send(
+            "❌ Warning command only works in groups."
+          );
+        }
+
+        const metadata = await sock.groupMetadata(jid);
+        const sender =
+          msg?.key?.participant ||
+          msg?.key?.remoteJid;
+
+        const senderParticipant =
+          metadata.participants?.find(
+            p => normalizeJid(p.id) === normalizeJid(sender)
+          );
+
+        if (!isAdmin(senderParticipant)) {
+          return send(
+            "❌ Only group admins can warn members."
+          );
+        }
+
+        const mentioned = getTarget(msg);
+
+        if (!mentioned) {
+          return send(
+            "⚠️ Mention or reply to the member you want to warn."
+          );
+        }
+
+        const targetParticipant =
+          metadata.participants?.find(
+            p => normalizeJid(p.id) === normalizeJid(mentioned)
+          );
+
+        if (!targetParticipant) {
+          return send(
+            "❌ That member is not in this group."
+          );
+        }
+
+        if (isAdmin(targetParticipant)) {
+          return send(
+            "❌ Group admins cannot be warned with this command."
+          );
+        }
+
+        const key = `${jid}:${normalizeJid(mentioned)}`;
+        const count = (warnings.get(key) || 0) + 1;
+
+        warnings.set(key, count);
+
+        const remaining = Math.max(0, 3 - count);
+
+        return send(
+          `⚠️ *GROUP WARNING*\n\n` +
+          `Member: @${mentioned.split("@")[0]}\n` +
+          `Warnings: *${count}/3*\n` +
+          `Remaining before limit: *${remaining}*\n\n` +
+          `Please follow the group rules.\n\n` +
+          `— SHAHZAD MD`,
+          { mentions: [mentioned] }
+        );
+      }
+
+    } catch (error) {
+      console.error("[RULES COMMAND ERROR]", error);
+
+      return send(
+        "❌ Command failed. Please check bot admin permissions and try again."
+      );
     }
-
-    if (!isGroup) {
-      await sock.sendMessage(jid, { text: "Warn sirf group mein kaam karta hai." }, { quoted: msg });
-      return;
-    }
-
-    const mentioned =
-      msg?.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0] ||
-      msg?.message?.extendedTextMessage?.contextInfo?.participant;
-
-    if (!mentioned) {
-      await sock.sendMessage(jid, { text: "Jis member ko warn dena hai usay mention ya reply karein." }, { quoted: msg });
-      return;
-    }
-
-    const key = `${jid}:${mentioned}`;
-    const count = (warnings.get(key) || 0) + 1;
-    warnings.set(key, count);
-
-    await sock.sendMessage(
-      jid,
-      {
-        text: `⚠️ @${mentioned.split("@")[0]} ko warning mili (*${count}/3*).`,
-        mentions: [mentioned]
-      },
-      { quoted: msg }
-    );
   }
 };
