@@ -1,3 +1,4 @@
+
 const config = require("../config");
 
 function formatUptime(sec) {
@@ -6,56 +7,114 @@ function formatUptime(sec) {
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
   const r = s % 60;
+
   return `${d}d ${h}h ${m}m ${r}s`;
+}
+
+function isValidBase64(value) {
+  if (!value || value.length % 4 !== 0) return false;
+
+  return /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value);
 }
 
 module.exports = {
   name: "time",
   aliases: ["uptime", "encode", "decode"],
   category: "utility",
+
   description: "Time, uptime, and Base64 encode/decode",
 
-  async execute(sock, msg, ctx) {
+  async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const cmd = String(ctx?.commandName || "time").toLowerCase();
-    const text = String(ctx?.argsText || (ctx?.args || []).join(" ") || "").trim();
+    const cmd = String(
+      ctx?.commandName || "time"
+    ).toLowerCase();
 
-    if (cmd === "uptime") {
-      await sock.sendMessage(jid, { text: `⏱️ *Uptime:* ${formatUptime(process.uptime())}` }, { quoted: msg });
-      return;
-    }
+    const text = String(
+      ctx?.argsText ||
+      (Array.isArray(ctx?.args) ? ctx.args.join(" ") : "")
+    ).trim();
 
-    if (cmd === "encode") {
-      if (!text) {
-        await sock.sendMessage(jid, { text: "استعمال: `.encode اپنا ٹیکسٹ`" }, { quoted: msg });
-        return;
+    const send = async message => {
+      return sock.sendMessage(
+        jid,
+        { text: message },
+        { quoted: msg }
+      );
+    };
+
+    try {
+      // UPTIME
+      if (cmd === "uptime") {
+        return send(
+          `⏱️ *SHAHZAD MD UPTIME*\n\n${formatUptime(process.uptime())}`
+        );
       }
-      await sock.sendMessage(jid, { text: Buffer.from(text, "utf8").toString("base64") }, { quoted: msg });
-      return;
-    }
 
-    if (cmd === "decode") {
-      if (!text) {
-        await sock.sendMessage(jid, { text: "استعمال: `.decode base64_text`" }, { quoted: msg });
-        return;
-      }
-      try {
-        const out = Buffer.from(text, "base64").toString("utf8");
-        await sock.sendMessage(jid, { text: out }, { quoted: msg });
-      } catch {
-        await sock.sendMessage(jid, { text: "غلط Base64 ٹیکسٹ ہے۔" }, { quoted: msg });
-      }
-      return;
-    }
+      // BASE64 ENCODE
+      if (cmd === "encode") {
+        if (!text) {
+          return send("Usage: `.encode your text`");
+        }
 
-    const tz = config.timezone || process.env.TIMEZONE || "Asia/Karachi";
-    const now = new Intl.DateTimeFormat("en-PK", {
-      timeZone: tz,
-      dateStyle: "medium",
-      timeStyle: "medium"
-    }).format(new Date());
-    await sock.sendMessage(jid, { text: `🕒 *${tz}:* ${now}` }, { quoted: msg });
+        if (text.length > 10000) {
+          return send("❌ Text is too long.");
+        }
+
+        const encoded = Buffer
+          .from(text, "utf8")
+          .toString("base64");
+
+        return send(
+          `🔐 *BASE64 ENCODED*\n\n${encoded}`
+        );
+      }
+
+      // BASE64 DECODE
+      if (cmd === "decode") {
+        if (!text) {
+          return send("Usage: `.decode base64_text`");
+        }
+
+        if (text.length > 15000 || !isValidBase64(text)) {
+          return send("❌ Invalid Base64 text.");
+        }
+
+        const decoded = Buffer
+          .from(text, "base64")
+          .toString("utf8");
+
+        return send(
+          `🔓 *BASE64 DECODED*\n\n${decoded || "(Empty result)"}`
+        );
+      }
+
+      // TIME
+      const tz =
+        config?.timezone ||
+        process.env.TIMEZONE ||
+        "Asia/Karachi";
+
+      const now = new Intl.DateTimeFormat("en-PK", {
+        timeZone: tz,
+        dateStyle: "full",
+        timeStyle: "medium"
+      }).format(new Date());
+
+      return send(
+        `🕒 *SHAHZAD MD TIME*\n\n` +
+        `🌍 Timezone: ${tz}\n` +
+        `📅 ${now}`
+      );
+
+    } catch (error) {
+      console.error("[TIME COMMAND ERROR]", error);
+
+      return send(
+        "❌ Unable to process this command. Check your timezone configuration."
+      );
+    }
   }
 };
