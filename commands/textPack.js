@@ -1,43 +1,75 @@
+
 module.exports = {
   name: "upper",
   aliases: ["lower", "reverse", "count"],
   category: "tools",
   description: "Text formatting and counting commands",
 
-  async execute(sock, msg, ctx) {
-    const jid = ctx?.jid || msg?.key?.remoteJid;
-    if (!jid) return;
+  async execute(sock, msg, ctx = {}) {
+    try {
+      const jid = ctx.jid || msg?.key?.remoteJid;
+      if (!jid) return;
 
-    const cmd = String(ctx?.commandName || "upper").toLowerCase();
-    const text = String(ctx?.argsText || (ctx?.args || []).join(" ") || "").trim();
+      const cmd = String(ctx.commandName || "upper")
+        .toLowerCase()
+        .replace(/^\./, "");
 
-    if (!text) {
-      await sock.sendMessage(jid, { text: `استعمال: \`.${cmd} اپنا ٹیکسٹ\`` }, { quoted: msg });
-      return;
+      const args = Array.isArray(ctx.args) ? ctx.args.join(" ") : "";
+      const text = String(ctx.argsText || args).trim();
+
+      if (!["upper", "lower", "reverse", "count"].includes(cmd)) {
+        return;
+      }
+
+      if (!text) {
+        await sock.sendMessage(
+          jid,
+          { text: `Usage: .${cmd} your text` },
+          { quoted: msg }
+        );
+        return;
+      }
+
+      let output;
+
+      switch (cmd) {
+        case "lower":
+          output = text.toLowerCase();
+          break;
+
+        case "reverse":
+          output = Array.from(text).reverse().join("");
+          break;
+
+        case "count": {
+          const characters = Array.from(text).length;
+          const words = text.split(/\s+/u).filter(Boolean).length;
+
+          output =
+            `📊 Characters: ${characters}\n` +
+            `📝 Words: ${words}`;
+          break;
+        }
+
+        case "upper":
+        default:
+          output = text.toUpperCase();
+          break;
+      }
+
+      await sock.sendMessage(jid, { text: output }, { quoted: msg });
+
+    } catch (error) {
+      console.error("[TEXT PACK ERROR]", error);
+
+      const jid = ctx?.jid || msg?.key?.remoteJid;
+      if (jid) {
+        await sock.sendMessage(
+          jid,
+          { text: "Text command failed. Please try again." },
+          { quoted: msg }
+        ).catch(() => {});
+      }
     }
-
-    if (cmd === "lower") {
-      await sock.sendMessage(jid, { text: text.toLowerCase() }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "reverse") {
-      const rev = Array.from(text).reverse().join("");
-      await sock.sendMessage(jid, { text: rev }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "count") {
-      const chars = Array.from(text).length;
-      const words = text.split(/\s+/).filter(Boolean).length;
-      await sock.sendMessage(
-        jid,
-        { text: `📊 *Characters:* ${chars}\n📝 *Words:* ${words}` },
-        { quoted: msg }
-      );
-      return;
-    }
-
-    await sock.sendMessage(jid, { text: text.toUpperCase() }, { quoted: msg });
   }
 };
