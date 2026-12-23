@@ -26,18 +26,35 @@ function getMovieTitle(data, fallback) {
   );
 }
 
+function isAuthorized(data) {
+  const license = String(
+    data?.license ||
+    data?.result?.license ||
+    data?.data?.license ||
+    ""
+  ).toLowerCase();
+
+  return (
+    data?.authorized === true ||
+    data?.isAuthorized === true ||
+    data?.publicDomain === true ||
+    license.includes("public domain") ||
+    license.includes("creative commons")
+  );
+}
+
 module.exports = {
   name: "movie",
   aliases: ["film"],
   category: "media",
-  description: "Search and send authorized movie videos",
+  description: "Search authorized movie videos",
 
   async execute(sock, msg, ctx = {}) {
-    const jid = ctx?.jid || msg?.key?.remoteJid;
+    const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
     const title = String(
-      ctx?.argsText || (ctx?.args || []).join(" ") || ""
+      ctx.argsText || (ctx.args || []).join(" ") || ""
     ).trim();
 
     if (!title) {
@@ -46,9 +63,8 @@ module.exports = {
         {
           text:
             "🎬 *SHAHZAD MD MOVIE*\n\n" +
-            "استعمال:\n" +
-            "`.movie Movie Name`\n\n" +
-            "مثال: `.movie Big Buck Bunny`"
+            "Usage: .movie Movie Name\n" +
+            "Example: .movie Big Buck Bunny"
         },
         { quoted: msg }
       );
@@ -63,9 +79,7 @@ module.exports = {
     if (!apiBase) {
       return sock.sendMessage(
         jid,
-        {
-          text: "❌ Railway میں MOVIE_API_URL موجود نہیں ہے۔"
-        },
+        { text: "MOVIE_API_URL is missing in Railway variables." },
         { quoted: msg }
       );
     }
@@ -74,50 +88,55 @@ module.exports = {
       await sock.sendMessage(
         jid,
         {
-          text: `🎬 *SHAHZAD MD*\n\n🔎 تلاش جاری ہے: ${title}`
+          text: `🎬 *SHAHZAD MD*\n\n🔎 Searching: ${title}`
         },
         { quoted: msg }
       );
 
       const separator = apiBase.includes("?") ? "&" : "?";
-
       const apiUrl =
-        `${apiBase}${separator}` +
-        `type=movie&q=${encodeURIComponent(title)}`;
+        `${apiBase}${separator}type=movie&q=${encodeURIComponent(title)}`;
 
       const data = await fetchJson(apiUrl);
 
-      if (!data || typeof data !== "object") {
-        throw new Error("API کا جواب درست نہیں ہے۔");
-      }
-
-      if (data.error) {
-        throw new Error(String(data.error));
+      if (!data || typeof data !== "object" || data.error) {
+        throw new Error(String(data?.error || "Invalid API response."));
       }
 
       const movieUrl = getMovieUrl(data);
 
       if (
-        !movieUrl ||
         typeof movieUrl !== "string" ||
         !/^https?:\/\//i.test(movieUrl)
       ) {
-        throw new Error("API نے درست ویڈیو لنک نہیں دیا۔");
+        throw new Error("No valid movie URL was returned.");
+      }
+
+      const movieTitle = String(getMovieTitle(data, title)).slice(0, 150);
+
+      if (!isAuthorized(data)) {
+        return sock.sendMessage(
+          jid,
+          {
+            text:
+              `🎬 *${movieTitle}*\n\n` +
+              "The video license could not be verified, so it has not been downloaded.\n\n" +
+              `🔗 Official/source link:\n${movieUrl}\n\n` +
+              "👑 SHAHZAD ZAKHMI 007"
+          },
+          { quoted: msg }
+        );
       }
 
       const movieBuffer = await fetchBuffer(movieUrl);
 
       if (!movieBuffer?.length) {
-        throw new Error("مووی فائل خالی ہے۔");
+        throw new Error("The video file is empty.");
       }
 
       if (movieBuffer.length > MAX_VIDEO_SIZE) {
-        throw new Error(
-          "ویڈیو 64 MB سے بڑی ہے۔ براہ کرم چھوٹی یا کم سائز والی فائل استعمال کریں۔"
-        );
+        throw new Error("Video exceeds the 64 MB size limit.");
       }
-
-      const movieTitle = getMovieTitle(data, title);
 
       await sock.sendMessage(
         jid,
@@ -126,8 +145,8 @@ module.exports = {
           mimetype: "video/mp4",
           caption:
             `🎬 *${movieTitle}*\n\n` +
-            `📥 SHAHZAD MD\n` +
-            `👑 SHAHZAD ZAKHMI 007`
+            "📥 SHAHZAD MD\n" +
+            "👑 SHAHZAD ZAKHMI 007"
         },
         { quoted: msg }
       );
@@ -139,12 +158,12 @@ module.exports = {
         jid,
         {
           text:
-            `❌ *مووی نہیں بھیجی جا سکی*\n\n` +
-            `${String(err?.message || err).slice(0, 700)}\n\n` +
-            `👑 SHAHZAD MD`
+            "❌ Movie could not be sent.\n\n" +
+            String(err?.message || err).slice(0, 500) +
+            "\n\n👑 SHAHZAD MD"
         },
         { quoted: msg }
-      );
+      ).catch(() => {});
     }
   }
 };
