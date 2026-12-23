@@ -1,3 +1,4 @@
+
 const { loadStore, saveStore } = require("../lib/groupGuard");
 
 function normalizeId(jid = "") {
@@ -7,347 +8,438 @@ function normalizeId(jid = "") {
     .replace(/\D/g, "");
 }
 
-async function botIsGroupAdmin(sock, jid, meta = null) {
-  const group = meta || await sock.groupMetadata(jid);
-  const botIds = [sock?.user?.id, sock?.user?.lid]
-    .map(normalizeId)
-    .filter(Boolean);
-
-  return (group?.participants || []).some((p) =>
-    botIds.includes(normalizeId(p.id)) &&
-    (p.admin === "admin" || p.admin === "superadmin")
+function isAdmin(participant) {
+  return (
+    participant?.admin === "admin" ||
+    participant?.admin === "superadmin"
   );
+}
+
+function getTarget(msg, ctx) {
+  const info =
+    msg?.message?.extendedTextMessage?.contextInfo ||
+    msg?.message?.imageMessage?.contextInfo ||
+    msg?.message?.videoMessage?.contextInfo ||
+    {};
+
+  return (
+    ctx?.mentionedJid?.[0] ||
+    info?.mentionedJid?.[0] ||
+    info?.participant ||
+    null
+  );
+}
+
+async function getMeta(sock, jid) {
+  return sock.groupMetadata(jid);
 }
 
 async function requireBotAdmin(sock, jid, msg) {
   try {
-    if (await botIsGroupAdmin(sock, jid)) return true;
-  } catch (_) {}
+    const meta = await getMeta(sock, jid);
 
-  await sock.sendMessage(jid, {
-    text: "⛔ یہ کارروائی نہیں ہوئی۔ پہلے SHAHZAD MD کو اس گروپ میں Admin بنائیں۔"
-  }, { quoted: msg });
+    const botIds = [
+      sock?.user?.id,
+      sock?.user?.lid
+    ].map(normalizeId).filter(Boolean);
+
+    const botAdmin = (meta.participants || []).some(p =>
+      botIds.includes(normalizeId(p.id)) && isAdmin(p)
+    );
+
+    if (botAdmin) return true;
+  } catch (error) {
+    console.error("[GROUP BOT ADMIN ERROR]", error);
+  }
+
+  await sock.sendMessage(
+    jid,
+    {
+      text: "❌ Permission denied. Please make SHAHZAD MD a group admin first."
+    },
+    { quoted: msg }
+  );
 
   return false;
 }
 
-function getTarget(msg) {
-  const ctx = msg?.message?.extendedTextMessage?.contextInfo;
+async function requireSenderAdmin(sock, jid, msg, ctx) {
+  try {
+    const meta = await getMeta(sock, jid);
 
-  if (ctx?.mentionedJid?.[0]) return ctx.mentionedJid[0];
-  if (ctx?.participant) return ctx.participant;
+    const sender = normalizeId(
+      ctx?.senderJid ||
+      msg?.key?.participant ||
+      msg?.participant ||
+      ""
+    );
+
+    const allowed =
+      normalizeId(meta.owner || "") === sender ||
+      (meta.participants || []).some(p =>
+        normalizeId(p.id) === sender && isAdmin(p)
+      );
+
+    if (allowed) return meta;
+  } catch (error) {
+    console.error("[GROUP SENDER ADMIN ERROR]", error);
+  }
+
+  await sock.sendMessage(
+    jid,
+    { text: "❌ Permission denied. Only group admins can use this command." },
+    { quoted: msg }
+  );
 
   return null;
 }
 
 module.exports = {
   name: "antilink",
+
   aliases: [
-    "link", "warn", "unwarn", "warns", "ban", "unban",
-    "promote", "demote", "open", "close", "glink",
-    "revoke", "hidetag", "report", "bigbroadcast"
+    "link", "warn", "unwarn", "warns",
+    "ban", "kick", "unban",
+    "promote", "demote",
+    "open", "close", "glink", "revoke",
+    "hidetag", "tagall", "report"
   ],
+
   ownerOnly: false,
   category: "group",
-  description: "WhatsApp group moderation and anti-link suite",
+  description: "Group moderation and anti-link settings",
 
   async execute(sock, msg, ctx = {}) {
-    const jid = ctx?.jid || msg?.key?.remoteJid;
+    const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const cmd = String(ctx?.commandName || "").toLowerCase();
-    const argsText = String(ctx?.argsText || "").trim();
-    const isGroup = jid.endsWith("@g.us");
-    const store = loadStore();
+    const cmd = String(ctx.commandName || "antilink")
+      .toLowerCase()
+      .replace(/^\./, "");
 
-    if (cmd === "bigbroadcast") {
-      if (!ctx.isOwner) {
-        await sock.sendMessage(jid, {
-          text: "⛔ یہ کمانڈ صرف بوٹ اونر چلا سکتا ہے۔"
-        }, { quoted: msg });
-        return;
-      }
+    const argsText = String(
+      ctx.argsText || (ctx.args || []).join(" ") || ""
+    ).trim();
 
-      if (!argsText) {
-        await sock.sendMessage(jid, {
-          text: "مثال: `.bigbroadcast اہم اعلان`"
-        }, { quoted: msg });
-        return;
-      }
-
-      const groups = Object.keys(
-        await sock.groupFetchAllParticipating().catch(() => ({}))
+    if (!jid.endsWith("@g.us")) {
+      return sock.sendMessage(
+        jid,
+        { text: "❌ This command can only be used inside groups." },
+        { quoted: msg }
       );
-
-      let sent = 0;
-
-      for (const gid of groups) {
-        try {
-          await sock.sendMessage(gid, {
-            text: `📢 *BROADCAST*\n\n${argsText}`
-          });
-          sent++;
-        } catch {}
-      }
-
-      await sock.sendMessage(jid, {
-        text: `✅ ${sent} گروپس میں براڈکاسٹ بھیج دیا گیا۔`
-      }, { quoted: msg });
-
-      return;
     }
 
-    if (!isGroup) {
-      await sock.sendMessage(jid, {
-        text: "یہ کمانڈ صرف گروپ میں کام کرتی ہے۔"
-      }, { quoted: msg });
-      return;
-    }
+    try {
+      const store = loadStore() || {};
+      store.antilink ||= {};
+      store.warns ||= {};
 
-    if (cmd !== "antilink" && cmd !== "link") {
-      let senderIsAdmin = false;
+      // Anti-link settings
+      if (cmd === "antilink" || cmd === "link") {
+        const meta = await requireSenderAdmin(sock, jid, msg, ctx);
+        if (!meta) return;
 
-      try {
-        const meta = await sock.groupMetadata(jid);
-        const sender = normalizeId(ctx.senderJid || msg?.key?.participant || "");
+        const mode = argsText.toLowerCase();
 
-        senderIsAdmin =
-          normalizeId(meta?.owner || "") === sender ||
-          (meta?.participants || []).some(p =>
-            normalizeId(p.id) === sender &&
-            (p.admin === "admin" || p.admin === "superadmin")
+        if (mode === "on" || mode === "off") {
+          store.antilink[jid] = mode === "on";
+          await saveStore(store);
+
+          return sock.sendMessage(
+            jid,
+            {
+              text: mode === "on"
+                ? "✅ Anti-Link protection enabled."
+                : "🛑 Anti-Link protection disabled."
+            },
+            { quoted: msg }
           );
-      } catch (_) {}
+        }
 
-      if (!senderIsAdmin) {
-        await sock.sendMessage(jid, {
-          text: "⛔ یہ گروپ کمانڈ صرف ایڈمن چلا سکتا ہے۔"
-        }, { quoted: msg });
-        return;
+        return sock.sendMessage(
+          jid,
+          {
+            text: `Anti-Link Status: *${store.antilink[jid] ? "ON" : "OFF"}*\nUsage: .antilink on/off`
+          },
+          { quoted: msg }
+        );
       }
-    }
 
-    if (cmd === "antilink" || cmd === "link") {
-      let senderIsAdmin = false;
+      // All remaining commands require sender admin
+      const meta = await requireSenderAdmin(sock, jid, msg, ctx);
+      if (!meta) return;
 
-      try {
-        const meta = await sock.groupMetadata(jid);
-        const sender = normalizeId(ctx.senderJid || msg?.key?.participant || "");
+      // Open / Close group
+      if (cmd === "open" || cmd === "close") {
+        if (!(await requireBotAdmin(sock, jid, msg))) return;
 
-        senderIsAdmin =
-          normalizeId(meta?.owner || "") === sender ||
-          (meta?.participants || []).some(p =>
-            normalizeId(p.id) === sender &&
-            (p.admin === "admin" || p.admin === "superadmin")
+        await sock.groupSettingUpdate(
+          jid,
+          cmd === "open" ? "not_announcement" : "announcement"
+        );
+
+        return sock.sendMessage(
+          jid,
+          {
+            text: cmd === "open"
+              ? "🔓 Group is now open for all members."
+              : "🔒 Group is now admin-only."
+          },
+          { quoted: msg }
+        );
+      }
+
+      // Get group invite link
+      if (cmd === "glink") {
+        if (!(await requireBotAdmin(sock, jid, msg))) return;
+
+        const code = await sock.groupInviteCode(jid);
+
+        return sock.sendMessage(
+          jid,
+          { text: `🔗 Group Invite Link:\nhttps://chat.whatsapp.com/${code}` },
+          { quoted: msg }
+        );
+      }
+
+      // Revoke group invite link
+      if (cmd === "revoke") {
+        if (!(await requireBotAdmin(sock, jid, msg))) return;
+
+        const code = await sock.groupRevokeInvite(jid);
+
+        return sock.sendMessage(
+          jid,
+          { text: `♻️ New Group Invite Link:\nhttps://chat.whatsapp.com/${code}` },
+          { quoted: msg }
+        );
+      }
+
+      // Tag all members
+      if (cmd === "tagall" || cmd === "hidetag") {
+        const mentions = (meta.participants || []).map(p => p.id);
+
+        if (cmd === "hidetag") {
+          return sock.sendMessage(
+            jid,
+            {
+              text: argsText || "📢",
+              mentions
+            },
+            { quoted: msg }
           );
-      } catch (_) {}
+        }
 
-      if (!senderIsAdmin) {
-        await sock.sendMessage(jid, {
-          text: "⛔ Anti-link سیٹنگ صرف گروپ ایڈمن بدل سکتا ہے۔"
-        }, { quoted: msg });
-        return;
+        const lines = mentions.map(
+          (user, index) => `${index + 1}. @${user.split("@")[0]}`
+        );
+
+        return sock.sendMessage(
+          jid,
+          {
+            text: `${argsText ? argsText + "\n\n" : ""}${lines.join("\n")}`,
+            mentions
+          },
+          { quoted: msg }
+        );
       }
 
-      const mode = argsText.toLowerCase();
+      // Report to group admins
+      if (cmd === "report") {
+        const admins = (meta.participants || [])
+          .filter(isAdmin)
+          .map(p => p.id);
 
-      if (mode === "on") {
-        store.antilink[jid] = true;
-        saveStore(store);
-        await sock.sendMessage(jid, {
-          text: "✅ Anti-Link آن ہو گیا (1st وارننگ، 2nd ڈیلیٹ + کِک)۔"
-        }, { quoted: msg });
-      } else if (mode === "off") {
-        store.antilink[jid] = false;
-        saveStore(store);
-        await sock.sendMessage(jid, {
-          text: "🛑 Anti-Link آف ہو گیا۔"
-        }, { quoted: msg });
-      } else {
-        const status = store.antilink[jid] ? "ON" : "OFF";
-        await sock.sendMessage(jid, {
-          text: `Anti-Link اس وقت *${status}* ہے۔ استعمال: \`.antilink on/off\``
-        }, { quoted: msg });
+        return sock.sendMessage(
+          jid,
+          {
+            text:
+              `🚨 *GROUP REPORT*\n\n` +
+              `${argsText || "Admins, please check the group."}\n\n` +
+              `Admins: ${admins.map(a => "@" + a.split("@")[0]).join(" ")}`,
+            mentions: admins
+          },
+          { quoted: msg }
+        );
       }
 
-      return;
-    }
+      // Show warning list
+      if (cmd === "warns") {
+        const entries = Object.entries(store.warns[jid] || {})
+          .filter(([, count]) => Number(count) > 0);
 
-    if (["open", "close", "revoke", "warn", "kick", "ban", "unban", "promote", "demote"].includes(cmd)) {
-      if (!(await requireBotAdmin(sock, jid, msg))) return;
-    }
-
-    if (cmd === "open") {
-      await sock.groupSettingUpdate(jid, "not_announcement");
-      await sock.sendMessage(jid, {
-        text: "🔓 گروپ اوپن کر دیا گیا۔"
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "close") {
-      await sock.groupSettingUpdate(jid, "announcement");
-      await sock.sendMessage(jid, {
-        text: "🔒 گروپ کلوز کر دیا گیا۔"
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "glink") {
-      const code = await sock.groupInviteCode(jid);
-      await sock.sendMessage(jid, {
-        text: `🔗 https://chat.whatsapp.com/${code}`
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "revoke") {
-      const code = await sock.groupRevokeInvite(jid);
-      await sock.sendMessage(jid, {
-        text: `♻️ نیا لنک: https://chat.whatsapp.com/${code}`
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "tagall" || cmd === "hidetag") {
-      const meta = await sock.groupMetadata(jid);
-      const mentions = meta.participants.map((p) => p.id);
-
-      if (cmd === "hidetag") {
-        await sock.sendMessage(jid, {
-          text: argsText || "📢",
-          mentions
-        }, { quoted: msg });
-      } else {
-        const list = mentions
-          .map((u, i) => `${i + 1}. @${u.split("@")[0]}`)
-          .join("\n");
-
-        await sock.sendMessage(jid, {
-          text: `${argsText ? argsText + "\n\n" : ""}${list}`,
-          mentions
-        }, { quoted: msg });
-      }
-
-      return;
-    }
-
-    if (cmd === "report") {
-      const meta = await sock.groupMetadata(jid);
-      const admins = meta.participants
-        .filter((p) => p.admin)
-        .map((p) => p.id);
-
-      await sock.sendMessage(jid, {
-        text: `🚨 *REPORT*\n${argsText || "ایڈمن توجہ دیں"}\n\nAdmins: ${admins.map((a) => "@" + a.split("@")[0]).join(" ")}`,
-        mentions: admins
-      }, { quoted: msg });
-
-      return;
-    }
-
-    if (cmd === "warns") {
-      const entries = Object.entries(store.warns[jid] || {})
-        .filter(([, count]) => Number(count) > 0);
-
-      const text = entries.length
-        ? entries.map(([user, count], index) =>
+        const lines = entries.map(
+          ([user, count], index) =>
             `${index + 1}. @${user.split("@")[0]} — ${count}`
-          ).join("\n")
-        : "اس گروپ میں کوئی فعال وارننگ نہیں۔";
+        );
 
-      const mentions = entries.map(([user]) => user);
+        return sock.sendMessage(
+          jid,
+          {
+            text:
+              `⚠️ *GROUP WARNINGS*\n\n` +
+              (lines.length ? lines.join("\n") : "No active warnings in this group."),
+            mentions: entries.map(([user]) => user)
+          },
+          { quoted: msg }
+        );
+      }
 
-      await sock.sendMessage(jid, {
-        text: `⚠️ *GROUP WARNINGS*\n\n${text}`,
-        mentions
-      }, { quoted: msg });
+      // Commands requiring a target
+      const target = getTarget(msg, ctx);
 
-      return;
-    }
+      if (!target) {
+        return sock.sendMessage(
+          jid,
+          {
+            text: "❌ Please mention a group member or reply to their message."
+          },
+          { quoted: msg }
+        );
+      }
 
-    const target = getTarget(msg);
+      const targetId = normalizeId(target);
 
-    if (!target) {
-      await sock.sendMessage(jid, {
-        text: "کسی ممبر کو مینشن کریں یا اس کے میسج کا ریپلائی دیں۔"
-      }, { quoted: msg });
-      return;
-    }
-
-    const targetId = normalizeId(target);
-    const meta = await sock.groupMetadata(jid);
-    const targetIsAdmin = (meta.participants || []).some(p =>
-      normalizeId(p.id) === targetId &&
-      (p.admin === "admin" || p.admin === "superadmin")
-    );
-
-    if (targetIsAdmin) {
-      await sock.sendMessage(jid, {
-        text: "⛔ ایڈمن ممبر پر یہ کارروائی نہیں کی جا سکتی۔"
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "kick" || cmd === "ban") {
-      await sock.groupParticipantsUpdate(jid, [target], "remove");
-      await sock.sendMessage(jid, {
-        text: `✅ @${target.split("@")[0]} کو گروپ سے ہٹا دیا گیا۔`,
-        mentions: [target]
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "promote") {
-      await sock.groupParticipantsUpdate(jid, [target], "promote");
-      await sock.sendMessage(jid, {
-        text: `✅ @${target.split("@")[0]} کو ایڈمن بنا دیا گیا۔`,
-        mentions: [target]
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "demote") {
-      await sock.groupParticipantsUpdate(jid, [target], "demote");
-      await sock.sendMessage(jid, {
-        text: `✅ @${target.split("@")[0]} کو ایڈمن سے ہٹا دیا گیا۔`,
-        mentions: [target]
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "warn") {
-      store.warns[jid] ||= {};
-      store.warns[jid][target] = Number(store.warns[jid][target] || 0) + 1;
-      saveStore(store);
-
-      await sock.sendMessage(jid, {
-        text: `⚠️ @${target.split("@")[0]} کو وارننگ ${store.warns[jid][target]} دی گئی۔`,
-        mentions: [target]
-      }, { quoted: msg });
-      return;
-    }
-
-    if (cmd === "unwarn") {
-      store.warns[jid] ||= {};
-      store.warns[jid][target] = Math.max(
-        0,
-        Number(store.warns[jid][target] || 0) - 1
+      const participant = (meta.participants || []).find(
+        p => normalizeId(p.id) === targetId
       );
-      saveStore(store);
 
-      await sock.sendMessage(jid, {
-        text: `✅ @${target.split("@")[0]} کی وارننگ کم کر دی گئی۔`,
-        mentions: [target]
-      }, { quoted: msg });
-      return;
-    }
+      if (!participant) {
+        return sock.sendMessage(
+          jid,
+          { text: "❌ This member is not in the group." },
+          { quoted: msg }
+        );
+      }
 
-    if (cmd === "unban") {
-      await sock.sendMessage(jid, {
-        text: "یہ کمانڈ صرف اسی ممبر کو دوبارہ شامل کرنے کے لیے ہے جس کا دعوتی لنک آپ کے پاس ہو۔"
-      }, { quoted: msg });
-      return;
+      const ownerId = normalizeId(meta.owner || "");
+
+      const botIds = [
+        sock?.user?.id,
+        sock?.user?.lid
+      ].map(normalizeId);
+
+      if (targetId === ownerId || botIds.includes(targetId)) {
+        return sock.sendMessage(
+          jid,
+          { text: "❌ This action cannot be performed on the group owner or bot." },
+          { quoted: msg }
+        );
+      }
+
+      // Add / remove warnings
+      if (cmd === "warn" || cmd === "unwarn") {
+        store.warns[jid] ||= {};
+
+        const current = Number(store.warns[jid][target] || 0);
+
+        store.warns[jid][target] = cmd === "warn"
+          ? current + 1
+          : Math.max(0, current - 1);
+
+        await saveStore(store);
+
+        return sock.sendMessage(
+          jid,
+          {
+            text: cmd === "warn"
+              ? `⚠️ @${target.split("@")[0]} received a warning. Total warnings: ${store.warns[jid][target]}`
+              : `✅ Warning count reduced for @${target.split("@")[0]}. Current warnings: ${store.warns[jid][target]}`,
+            mentions: [target]
+          },
+          { quoted: msg }
+        );
+      }
+
+      // Unban information
+      if (cmd === "unban") {
+        return sock.sendMessage(
+          jid,
+          {
+            text: "ℹ️ WhatsApp does not provide a direct unban action here. Invite the member again using the group invite link."
+          },
+          { quoted: msg }
+        );
+      }
+
+      if (!["kick", "ban", "promote", "demote"].includes(cmd)) {
+        return sock.sendMessage(
+          jid,
+          { text: "❌ Unknown or unsupported group command." },
+          { quoted: msg }
+        );
+      }
+
+      if (!(await requireBotAdmin(sock, jid, msg))) return;
+
+      if (cmd === "promote" && isAdmin(participant)) {
+        return sock.sendMessage(
+          jid,
+          { text: "❌ This member is already an admin." },
+          { quoted: msg }
+        );
+      }
+
+      if (
+        (cmd === "kick" || cmd === "ban") &&
+        isAdmin(participant)
+      ) {
+        return sock.sendMessage(
+          jid,
+          { text: "❌ Admin members cannot be removed with this command." },
+          { quoted: msg }
+        );
+      }
+
+      if (cmd === "demote" && !isAdmin(participant)) {
+        return sock.sendMessage(
+          jid,
+          { text: "❌ This member is not an admin." },
+          { quoted: msg }
+        );
+      }
+
+      if (cmd === "demote" && targetId === ownerId) {
+        return sock.sendMessage(
+          jid,
+          { text: "❌ The group owner cannot be demoted." },
+          { quoted: msg }
+        );
+      }
+
+      const action =
+        cmd === "promote" ? "promote" :
+        cmd === "demote" ? "demote" :
+        "remove";
+
+      await sock.groupParticipantsUpdate(jid, [target], action);
+
+      return sock.sendMessage(
+        jid,
+        {
+          text: cmd === "promote"
+            ? `✅ @${target.split("@")[0]} has been promoted to admin.`
+            : cmd === "demote"
+              ? `✅ @${target.split("@")[0]} has been demoted.`
+              : `✅ @${target.split("@")[0]} has been removed from the group.`,
+          mentions: [target]
+        },
+        { quoted: msg }
+      );
+
+    } catch (error) {
+      console.error("[GROUP SUITE ERROR]", error);
+
+      await sock.sendMessage(
+        jid,
+        {
+          text:
+            `❌ Command failed.\n` +
+            `Error: ${String(error?.message || error).slice(0, 400)}\n\n` +
+            `Please check the bot logs if the problem continues.`
+        },
+        { quoted: msg }
+      ).catch(() => {});
     }
   }
 };
