@@ -1,24 +1,27 @@
+
 const { fetchMediaFromApi } = require("../lib/mediaDownloader");
 
 function searchReply(results) {
   if (!Array.isArray(results) || !results.length) return "";
 
   return [
-    "🎬 متعلقہ ویڈیو سرچ نتائج",
+    "🎬 Related Video Search Results",
     "",
     ...results.slice(0, 6).map((item, index) =>
-      `${index + 1}. ${item.title}\n${item.duration ? `⏱️ ${item.duration}\n` : ""}${item.url}`
+      `${index + 1}. ${item.title}\n` +
+      `${item.duration ? `⏱️ ${item.duration}\n` : ""}` +
+      `${item.url}`
     ),
     "",
-    "نوٹ: یہ سرچ لنکس ہیں؛ صرف مجاز/آفیشل مواد ہی ڈاؤن لوڈ کیا جا سکتا ہے۔"
+    "These are search links. Only authorized media can be downloaded."
   ].join("\n");
 }
 
 module.exports = {
   name: "video",
-  aliases: ["playvideo", "ytmp4"],
+  aliases: ["playvideo", "videoplay", "vid"],
   category: "media",
-  description: "Search and send licensed video; otherwise show regional source links",
+  description: "Search and send licensed videos",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -31,7 +34,7 @@ module.exports = {
     if (!query) {
       return sock.sendMessage(
         jid,
-        { text: "🎬 مثال: .video پنجابی گانا" },
+        { text: "🎬 Usage: .video video name" },
         { quoted: msg }
       );
     }
@@ -39,27 +42,37 @@ module.exports = {
     try {
       const result = await fetchMediaFromApi(query, "video");
 
+      if (!result?.buffer || !Buffer.isBuffer(result.buffer)) {
+        throw new Error("Invalid video response.");
+      }
+
+      if (result.buffer.length > 64 * 1024 * 1024) {
+        throw new Error("Video exceeds the 64 MB size limit.");
+      }
+
       await sock.sendMessage(
         jid,
         {
           video: result.buffer,
           mimetype: result.mimetype || "video/mp4",
-          caption: result.title || query
+          fileName: `${String(result.title || "video").slice(0, 80)}.mp4`,
+          caption: `🎬 ${result.title || "Video"}\n\n© SHAHZAD MD`
         },
         { quoted: msg }
       );
+
     } catch (error) {
       console.error("[VIDEO ERROR]", error?.message || error);
 
       const reply =
         searchReply(error.searchResults) ||
-        "❌ مجاز ویڈیو فائل نہیں ملی۔ گانے یا ویڈیو کا نام بدل کر دوبارہ کوشش کریں۔";
+        "❌ No licensed video file was found. Try another video name.";
 
       await sock.sendMessage(
         jid,
         { text: reply },
         { quoted: msg }
-      );
+      ).catch(() => {});
     }
   }
 };
