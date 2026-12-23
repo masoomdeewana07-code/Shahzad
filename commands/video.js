@@ -1,27 +1,33 @@
 
 const { fetchMediaFromApi } = require("../lib/mediaDownloader");
 
+const MAX_SIZE = 64 * 1024 * 1024;
+
 function searchReply(results) {
-  if (!Array.isArray(results) || !results.length) return "";
+  if (!Array.isArray(results) || !results.length) {
+    return "";
+  }
 
   return [
-    "🎬 Related Video Search Results",
+    "🎬 Pakistani & Indian Video Search",
     "",
-    ...results.slice(0, 6).map((item, index) =>
-      `${index + 1}. ${item.title}\n` +
-      `${item.duration ? `⏱️ ${item.duration}\n` : ""}` +
-      `${item.url}`
-    ),
+    ...results.slice(0, 8).map((item, index) => {
+      return [
+        `${index + 1}. ${item.title || "Video"}`,
+        item.duration ? `⏱️ ${item.duration}` : "",
+        item.url || ""
+      ].filter(Boolean).join("\n");
+    }),
     "",
-    "These are search links. Only authorized media can be downloaded."
-  ].join("\n");
+    "Only authorized downloadable videos can be sent directly."
+  ].join("\n\n");
 }
 
 module.exports = {
   name: "video",
   aliases: ["playvideo", "videoplay", "vid"],
   category: "media",
-  description: "Search and send licensed videos",
+  description: "Search Pakistani and Indian videos",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -34,7 +40,7 @@ module.exports = {
     if (!query) {
       return sock.sendMessage(
         jid,
-        { text: "🎬 Usage: .video video name" },
+        { text: "🎬 Usage: .video song name" },
         { quoted: msg }
       );
     }
@@ -42,12 +48,12 @@ module.exports = {
     try {
       const result = await fetchMediaFromApi(query, "video");
 
-      if (!result?.buffer || !Buffer.isBuffer(result.buffer)) {
+      if (!Buffer.isBuffer(result?.buffer)) {
         throw new Error("Invalid video response.");
       }
 
-      if (result.buffer.length > 64 * 1024 * 1024) {
-        throw new Error("Video exceeds the 64 MB size limit.");
+      if (!result.buffer.length || result.buffer.length > MAX_SIZE) {
+        throw new Error("Video is empty or exceeds the 64 MB limit.");
       }
 
       await sock.sendMessage(
@@ -55,8 +61,10 @@ module.exports = {
         {
           video: result.buffer,
           mimetype: result.mimetype || "video/mp4",
-          fileName: `${String(result.title || "video").slice(0, 80)}.mp4`,
-          caption: `🎬 ${result.title || "Video"}\n\n© SHAHZAD MD`
+          fileName: `${String(result.title || "video")
+            .replace(/[^\w.-]/g, "_")
+            .slice(0, 70)}.mp4`,
+          caption: `🎬 ${result.title || query}\n\nSHAHZAD MD`
         },
         { quoted: msg }
       );
@@ -66,13 +74,15 @@ module.exports = {
 
       const reply =
         searchReply(error.searchResults) ||
-        "❌ No licensed video file was found. Try another video name.";
+        "❌ No authorized video file was found. Please try another name.";
 
       await sock.sendMessage(
         jid,
         { text: reply },
         { quoted: msg }
-      ).catch(() => {});
+      ).catch(err => {
+        console.error("[VIDEO REPLY ERROR]", err?.message || err);
+      });
     }
   }
 };
