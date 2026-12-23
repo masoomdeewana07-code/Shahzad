@@ -1,61 +1,11 @@
-const fs = require("fs");
-const path = require("path");
-const config = require("../config");
-const { sendVoiceSafe } = require("../lib/voiceHelper");
 
-const AUDIO_DIR = path.resolve(
-  config.rootDir || process.cwd(),
-  "assets/audio"
-);
-
-const ME_VOICE_FILES = [
-  "AUD-20261212-WA0031.opus",
-  "AUD-20261212-WA0032.opus",
-  "AUD-20261212-WA0034.opus",
-  "AUD-20261221-WA0035.opus",
-  "AUD-20261212-WA0036.opus",
-  "AUD-20261212-WA0037.opus",
-  "AUD-20261212-WA0038.opus",
-  "AUD-20261212-WA0039.opus",
-  "AUD-20261212-WA0040.opus",
-  "AUD-20261212-WA0041.opus",
-  "AUD-20261212-WA0042.opus",
-  "AUD-20261212-WA0043.opus",
-  "AUD-20261212-WA0044.opus",
-  "AUD-20261212-WA0045.opus",
-  "AUD-20261212-WA0046.opus"
-];
+const {
+  getPoolForCategory,
+  pickRandomItem,
+  sendVoiceSafe
+} = require("../lib/voiceHelper");
 
 let lastVoice = "";
-
-function findVoiceFiles() {
-  const found = [];
-
-  for (const folder of [
-    AUDIO_DIR,
-    path.join(AUDIO_DIR, "me")
-  ]) {
-    for (const name of ME_VOICE_FILES) {
-      const fullPath = path.join(folder, name);
-
-      try {
-        if (
-          fs.existsSync(fullPath) &&
-          fs.statSync(fullPath).isFile() &&
-          fs.statSync(fullPath).size > 0
-        ) {
-          if (!found.includes(fullPath)) {
-            found.push(fullPath);
-          }
-        }
-      } catch (error) {
-        console.error("[ME FILE ERROR]", error.message);
-      }
-    }
-  }
-
-  return found;
-}
 
 module.exports = {
   name: "me",
@@ -68,62 +18,64 @@ module.exports = {
     if (!jid) return;
 
     try {
-      const pool = findVoiceFiles();
+      const pool = getPoolForCategory("me");
 
-      console.log(
-        `[ME] Found ${pool.length}/${ME_VOICE_FILES.length} voice files`
-      );
+      console.log(`[ME] Found ${pool.length} voice files.`);
 
       if (!pool.length) {
         await sock.sendMessage(
           jid,
           {
-            text: "❌ ME وائس فائلیں نہیں ملیں۔ assets/audio فولڈر میں فائلوں کے نام چیک کریں۔"
+            text: "No ME voice files found. Check the assets/audio folder."
           },
           { quoted: msg }
         );
         return;
       }
 
-      let choices = pool.filter(file => file !== lastVoice);
+      const selected = pickRandomItem(pool, lastVoice);
 
-      if (!choices.length) {
-        choices = pool;
+      if (!selected) {
+        await sock.sendMessage(
+          jid,
+          { text: "Unable to select a voice file." },
+          { quoted: msg }
+        );
+        return;
       }
-
-      const chosen =
-        choices[Math.floor(Math.random() * choices.length)];
 
       const sent = await sendVoiceSafe(
         sock,
         jid,
         msg,
-        chosen,
+        selected,
         { ptt: true }
       );
 
-      if (sent) {
-        lastVoice = chosen;
-        console.log("[ME] Voice sent:", path.basename(chosen));
-      } else {
+      if (!sent) {
         await sock.sendMessage(
           jid,
           {
-            text: "❌ وائس فائل موجود ہے لیکن WhatsApp پر نہیں بھیجی جا سکی۔"
+            text: "The voice file was found, but WhatsApp could not send it."
           },
           { quoted: msg }
         );
+        return;
       }
+
+      lastVoice = selected;
+      console.log("[ME] Voice sent successfully.");
+
     } catch (error) {
       console.error("[ME ERROR]", error);
 
       await sock.sendMessage(
         jid,
         {
-          text: "❌ ME وائس میں مسئلہ آیا۔ Railway logs چیک کریں۔"
+          text: `ME command failed: ${error?.message || "Unknown error"}`
         },
         { quoted: msg }
-      );
+      ).catch(() => {});
     }
   }
 };
