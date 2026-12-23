@@ -1,3 +1,4 @@
+
 const modeStore = require("../lib/modeStore");
 const permissions = require("../lib/permissions");
 
@@ -11,13 +12,6 @@ function normalizeDigits(jid = "") {
 function fallbackIsOwner(senderJid, config, sock) {
   const sender = normalizeDigits(senderJid);
   if (!sender) return false;
-
-  const self = [
-    sock?.user?.id,
-    sock?.user?.lid
-  ].map(normalizeDigits).filter(Boolean);
-
-  if (self.includes(sender)) return true;
 
   const raw = [
     config?.ownerNumber,
@@ -54,41 +48,88 @@ module.exports = {
       msg?.key?.participant ||
       (msg?.key?.fromMe ? sock?.user?.id : "");
 
-    const isOwner =
-      typeof permissions.isOwner === "function"
-        ? permissions.isOwner(senderJid, ctx.config, sock)
-        : fallbackIsOwner(senderJid, ctx.config, sock);
+    let isOwner = false;
+
+    try {
+      if (typeof permissions.isOwner === "function") {
+        isOwner = await permissions.isOwner(
+          senderJid,
+          ctx.config,
+          sock
+        );
+      } else {
+        isOwner = fallbackIsOwner(
+          senderJid,
+          ctx.config,
+          sock
+        );
+      }
+    } catch (error) {
+      console.error("[MODE OWNER CHECK ERROR]", error);
+    }
 
     if (!isOwner) return;
 
-    const invoked = String(ctx.commandName || "mode").toLowerCase();
-    const arg = String(ctx.args?.[0] || "").trim().toLowerCase();
+    const invoked = String(
+      ctx.commandName || "mode"
+    ).toLowerCase();
+
+    const args = Array.isArray(ctx.args)
+      ? ctx.args
+      : String(ctx.argsText || "").trim().split(/\s+/);
+
+    const arg = String(args[0] || "")
+      .trim()
+      .toLowerCase();
 
     const next =
-      arg || (invoked === "public" || invoked === "private" ? invoked : "");
+      arg ||
+      (["public", "private"].includes(invoked)
+        ? invoked
+        : "");
 
     const current = modeStore.getMode();
 
     if (!["public", "private"].includes(next)) {
-      await sock.sendMessage(jid, {
-        text:
-          `*SHAHZAD MD MODE*\n` +
-          `Current Mode: *${String(current).toUpperCase()}*\n\n` +
-          `Use:\n.mode public\n.mode private`
-      }, { quoted: msg });
+      await sock.sendMessage(
+        jid,
+        {
+          text:
+            "*SHAHZAD MD MODE*\n" +
+            `Current Mode: *${String(current).toUpperCase()}*\n\n` +
+            "Use:\n" +
+            ".mode public\n" +
+            ".mode private"
+        },
+        { quoted: msg }
+      );
       return;
     }
 
-    const saved = modeStore.setMode(next, senderJid);
+    try {
+      const saved = await modeStore.setMode(next, senderJid);
 
-    if (ctx.runtime) {
-      ctx.runtime.mode = saved;
+      if (ctx.runtime) {
+        ctx.runtime.mode = saved;
+      }
+
+      await sock.sendMessage(
+        jid,
+        {
+          text: saved === "private"
+            ? "SHAHZAD MD is now in PRIVATE MODE. Only the owner can use bot commands."
+            : "SHAHZAD MD is now in PUBLIC MODE. Everyone can use bot commands."
+        },
+        { quoted: msg }
+      );
+    } catch (error) {
+      console.error("[MODE SAVE ERROR]", error);
+
+      await sock.sendMessage(
+        jid,
+        { text: "Unable to save bot mode. Please try again." },
+        { quoted: msg }
+      );
     }
-
-    await sock.sendMessage(jid, {
-      text: saved === "private"
-        ? "🔒 SHAHZAD MD is now in *PRIVATE MODE*."
-        : "🌍 SHAHZAD MD is now in *PUBLIC MODE*."
-    }, { quoted: msg });
   }
 };
