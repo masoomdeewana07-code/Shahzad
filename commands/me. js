@@ -1,4 +1,3 @@
-
 const {
   getPoolForCategory,
   pickRandomItem,
@@ -56,7 +55,7 @@ module.exports = {
         await sock.sendMessage(
           jid,
           {
-            text: "The voice file was found, but WhatsApp could not send it."
+            text: "The voice file could not be sent. Please check the audio file and Railway logs."
           },
           { quoted: msg }
         );
