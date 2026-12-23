@@ -1,18 +1,19 @@
+
 const { fetchMediaFromApi } = require("../lib/mediaDownloader");
 
-function searchReply(results, kind) {
+function searchReply(results) {
   if (!Array.isArray(results) || !results.length) return "";
 
-  const heading = kind === "audio" ? "🎵 متعلقہ گانے" : "🎬 متعلقہ ویڈیوز";
-
   return [
-    heading,
+    "🎵 Related Song Search Results",
     "",
     ...results.slice(0, 6).map((item, index) =>
-      `${index + 1}. ${item.title}\n${item.duration ? `⏱️ ${item.duration}\n` : ""}${item.url}`
+      `${index + 1}. ${item.title}\n` +
+      `${item.duration ? `⏱️ ${item.duration}\n` : ""}` +
+      `${item.url}`
     ),
     "",
-    "نوٹ: یہ سرچ لنکس ہیں؛ صرف مجاز/آفیشل مواد ہی ڈاؤن لوڈ کیا جا سکتا ہے۔"
+    "These are search links. Only authorized media can be downloaded."
   ].join("\n");
 }
 
@@ -20,7 +21,7 @@ module.exports = {
   name: "play",
   aliases: ["song", "playaudio", "audio"],
   category: "media",
-  description: "Search and send licensed audio; otherwise show regional source links",
+  description: "Search and send licensed audio",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -33,7 +34,7 @@ module.exports = {
     if (!query) {
       return sock.sendMessage(
         jid,
-        { text: "🎵 مثال: .play سرائیکی گانا" },
+        { text: "🎵 Usage: .play song name" },
         { quoted: msg }
       );
     }
@@ -41,27 +42,33 @@ module.exports = {
     try {
       const result = await fetchMediaFromApi(query, "audio");
 
+      if (!result?.buffer || !Buffer.isBuffer(result.buffer)) {
+        throw new Error("Invalid audio response.");
+      }
+
       await sock.sendMessage(
         jid,
         {
           audio: result.buffer,
           mimetype: result.mimetype || "audio/mpeg",
-          ptt: false
+          ptt: false,
+          fileName: `${String(result.title || "song").slice(0, 80)}.mp3`
         },
         { quoted: msg }
       );
+
     } catch (error) {
       console.error("[PLAY ERROR]", error?.message || error);
 
       const reply =
-        searchReply(error.searchResults, "audio") ||
-        "❌ مجاز آڈیو فائل نہیں ملی۔ گانے کا نام یا لکھائی بدل کر دوبارہ کوشش کریں۔";
+        searchReply(error.searchResults) ||
+        "❌ No licensed audio file was found. Try another song name.";
 
       await sock.sendMessage(
         jid,
         { text: reply },
         { quoted: msg }
-      );
+      ).catch(() => {});
     }
   }
 };
