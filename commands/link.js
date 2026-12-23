@@ -1,3 +1,4 @@
+
 const {
   loadStore,
   saveStore
@@ -12,7 +13,6 @@ function normalizeId(value = "") {
 
 async function getGroupPermissions(sock, jid, sender) {
   const metadata = await sock.groupMetadata(jid);
-
   const senderId = normalizeId(sender);
 
   const botIds = [
@@ -20,28 +20,21 @@ async function getGroupPermissions(sock, jid, sender) {
     sock?.user?.lid
   ].map(normalizeId).filter(Boolean);
 
+  const participants = metadata?.participants || [];
+
   const senderAdmin =
     normalizeId(metadata?.owner || metadata?.subjectOwner || "") === senderId ||
-    (metadata?.participants || []).some(participant =>
-      normalizeId(participant.id) === senderId &&
-      (
-        participant.admin === "admin" ||
-        participant.admin === "superadmin"
-      )
+    participants.some(p =>
+      normalizeId(p.id) === senderId &&
+      ["admin", "superadmin"].includes(p.admin)
     );
 
-  const botAdmin = (metadata?.participants || []).some(participant =>
-    botIds.includes(normalizeId(participant.id)) &&
-    (
-      participant.admin === "admin" ||
-      participant.admin === "superadmin"
-    )
+  const botAdmin = participants.some(p =>
+    botIds.includes(normalizeId(p.id)) &&
+    ["admin", "superadmin"].includes(p.admin)
   );
 
-  return {
-    senderAdmin,
-    botAdmin
-  };
+  return { senderAdmin, botAdmin };
 }
 
 module.exports = {
@@ -49,100 +42,131 @@ module.exports = {
   aliases: [],
   category: "group",
   groupOnly: true,
-  description: "Enable or disable group anti-link protection",
+  description: "Configure automatic anti-link protection",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
-
-    if (!jid || !jid.endsWith("@g.us")) {
-      return;
-    }
+    if (!jid?.endsWith("@g.us")) return;
 
     const sender =
       ctx.senderJid ||
       msg?.key?.participant ||
       "";
 
-    let permissions;
-
     try {
-      permissions = await getGroupPermissions(
+      const permissions = await getGroupPermissions(
         sock,
         jid,
         sender
       );
+
+      if (!permissions.senderAdmin) {
+        await sock.sendMessage(
+          jid,
+          { text: "Only group admins can change anti-link settings." },
+          { quoted: msg }
+        );
+        return;
+      }
+
+      const action = String(ctx.argsText || "")
+        .trim()
+        .toLowerCase();
+
+      const store = loadStore() || {};
+
+      if (!store.antilink || typeof store.antilink !== "object") {
+        store.antilink = {};
+      }
+
+      if (!store.antilinkWarnings || typeof store.antilinkWarnings !== "object") {
+        store.antilinkWarnings = {};
+      }
+
+      if (!["on", "off", "status", "reset"].includes(action)) {
+        const enabled = Boolean(store.antilink[jid]);
+
+        await sock.sendMessage(
+          jid,
+          {
+            text:
+              `Anti-link: ${enabled ? "ON" : "OFF"}\n\n` +
+              "Commands:\n" +
+              ".link on - Enable protection\n" +
+              ".link off - Disable protection\n" +
+              ".link status - Check protection status\n" +
+              ".link reset - Reset group warning records"
+          },
+          { quoted: msg }
+        );
+        return;
+      }
+
+      if (action === "on" && !permissions.botAdmin) {
+        await sock.sendMessage(
+          jid,
+          { text: "Make SHAHZAD MD a group admin before enabling anti-link." },
+          { quoted: msg }
+        );
+        return;
+      }
+
+      if (action === "status") {
+        const enabled = Boolean(store.antilink[jid]);
+        const records = store.antilinkWarnings[jid] || {};
+
+        await sock.sendMessage(
+          jid,
+          {
+            text:
+              `Anti-link: ${enabled ? "ON" : "OFF"}\n` +
+              `Warning records: ${Object.keys(records).length}\n` +
+              "First violation: Delete link + warning\n" +
+              "Second violation: Delete link + warning\n" +
+              "Third violation: Delete link + remove member"
+          },
+          { quoted: msg }
+        );
+        return;
+      }
+
+      if (action === "reset") {
+        store.antilinkWarnings[jid] = {};
+        await saveStore(store);
+
+        await sock.sendMessage(
+          jid,
+          { text: "Anti-link warning records have been reset." },
+          { quoted: msg }
+        );
+        return;
+      }
+
+      if (action === "on" && !store.antilinkWarnings[jid]) {
+        store.antilinkWarnings[jid] = {};
+      }
+
+      store.antilink[jid] = action === "on";
+
+      await saveStore(store);
+
+      await sock.sendMessage(
+        jid,
+        {
+          text: action === "on"
+            ? "Anti-link enabled. First and second violations receive warnings. The third violation results in removal."
+            : "Anti-link disabled. Automatic link protection is now off."
+        },
+        { quoted: msg }
+      );
     } catch (error) {
-      await sock.sendMessage(
-        jid,
-        {
-          text: `گروپ ایڈمن کی تصدیق نہیں ہو سکی: ${error?.message || error}`
-        },
-        { quoted: msg }
-      );
-
-      return;
-    }
-
-    if (!permissions?.senderAdmin) {
-      await sock.sendMessage(
-        jid,
-        {
-          text: "⛔ Anti-link سیٹنگ صرف گروپ ایڈمن تبدیل کر سکتا ہے۔"
-        },
-        { quoted: msg }
-      );
-
-      return;
-    }
-
-    const action = String(
-      ctx.argsText || ""
-    ).trim().toLowerCase();
-
-    if (!["on", "off"].includes(action)) {
-      const enabled = Boolean(
-        loadStore().antilink?.[jid]
-      );
+      console.error("[ANTILINK COMMAND ERROR]", error);
 
       await sock.sendMessage(
         jid,
-        {
-          text:
-            `Anti-link اس وقت ${enabled ? "ON" : "OFF"} ہے۔\n` +
-            "استعمال: .link on / .link off"
-        },
+        { text: "Unable to update anti-link settings. Check bot permissions." },
         { quoted: msg }
-      );
-
-      return;
+      ).catch(() => {});
     }
-
-    if (action === "on" && !permissions?.botAdmin) {
-      await sock.sendMessage(
-        jid,
-        {
-          text: "⛔ Anti-link آن کرنے سے پہلے SHAHZAD MD کو گروپ Admin بنائیں۔"
-        },
-        { quoted: msg }
-      );
-
-      return;
-    }
-
-    const store = loadStore();
-
-    store.antilink[jid] = action === "on";
-
-    saveStore(store);
-
-    await sock.sendMessage(
-      jid,
-      {
-        text: action === "on"
-          ? "✅ Anti-link آن ہو گیا۔"
-          : "🛑 Anti-link آف ہو گیا۔"
-      },
-      { quoted: msg }
-    );
   }
 };
