@@ -5,7 +5,6 @@ let sendVoicePayload = null;
 
 try {
   const voiceHelper = require("../lib/voiceHelper");
-
   sendVoicePayload = voiceHelper.sendVoicePayload;
 
   console.log("[MENU VOICE CHECK]", {
@@ -30,7 +29,14 @@ const DEFAULT_DP_URL =
   "https://raw.githubusercontent.com/s21408590-spec/Zakhmi-MD/refs/heads/main/design_02_panel_2.png";
 
 const DEFAULT_CHANNEL_URL =
-  "https://whatsapp.com/channel/0029Vb9kgmeld7nQ2BCcte22";
+  "https://whatsapp.com/channel/0029Vb9kgmeId7nQ2BCcte22";
+
+const MAGIC_COMMANDS = [
+  "magic",
+  "spell",
+  "darkmagic",
+  "wizard"
+];
 
 function getControlStoreSafe() {
   try {
@@ -47,17 +53,25 @@ function getDynamicCommandCount(ctx = {}) {
   if (reg?.commands instanceof Map) {
     return {
       primary: reg.commands.size,
-      aliases: reg.aliases instanceof Map ? reg.aliases.size : 0
+      aliases: reg.aliases instanceof Map
+        ? reg.aliases.size
+        : 0
     };
   }
 
   const map = ctx.commands || ctx.commandMap;
 
   if (map instanceof Map) {
-    return { primary: map.size, aliases: 0 };
+    return {
+      primary: map.size,
+      aliases: 0
+    };
   }
 
-  return { primary: null, aliases: null };
+  return {
+    primary: null,
+    aliases: null
+  };
 }
 
 function formatUptimeShort(sec = process.uptime()) {
@@ -70,17 +84,24 @@ function buildSections(prefix) {
   const sections = [
     {
       title: "📜 MENU & INFO",
-      cmds: ["menu", "owner", "love", "me", "alive", "ping", "speed", "status"]
+      cmds: [
+        "menu", "owner", "love", "me",
+        "alive", "ping", "speed", "status"
+      ]
     },
     {
       title: "🛠️ OWNER & LIVE CONTROL",
-      cmds: ["ctrl", "repair", "bigbroadcast", "restart", "setprefix", "setname"]
+      cmds: [
+        "ctrl", "repair", "bigbroadcast",
+        "restart", "setprefix", "setname"
+      ]
     },
     {
       title: "🎨 STICKERS & CONVERTER",
       cmds: [
-        "sticker", "s", "ssticker", "tomp3", "audioconvert",
-        "take", "steal", "circle", "round", "crop", "blur",
+        "sticker", "s", "ssticker", "tomp3",
+        "audioconvert", "take", "steal",
+        "circle", "round", "crop", "blur",
         "emojimix", "tovideo"
       ]
     },
@@ -90,68 +111,87 @@ function buildSections(prefix) {
     },
     {
       title: "🎵 AUDIO, VIDEO & MOVIES",
-      cmds: ["play", "video", "movie", "lyrics", "yta", "ytv"]
+      cmds: [
+        "play", "video", "movie",
+        "lyrics", "yta", "ytv"
+      ]
     },
     {
       title: "🔎 SEARCH & SOCIAL",
       cmds: [
-        "yts", "tiktok", "ig", "fb", "tts", "photo",
-        "wiki", "define", "weather", "translate", "qr", "github"
+        "yts", "tiktok", "ig", "fb",
+        "tts", "photo", "wiki", "define",
+        "weather", "translate", "qr", "github"
       ]
     },
     {
       title: "⚙️ MODE & REACT",
-      cmds: ["mode", "public", "private", "react", "autoreact", "chatbot"]
+      cmds: [
+        "mode", "public", "private",
+        "react", "autoreact", "chatbot"
+      ]
     },
     {
       title: "👢 KICK & TAG SUITE",
       cmds: [
-        "k", "kick", "kickwarn", "ghostkick", "kickall",
-        "kicknonadmins", "kickbots", "tagall", "tagallnum",
-        "listall", "admins"
+        "k", "kick", "kickwarn", "ghostkick",
+        "kickall", "kicknonadmins", "kickbots",
+        "tagall", "tagallnum", "listall", "admins"
       ]
     },
     {
       title: "⛔ BAN & GUARD SUITE",
       cmds: [
-        "ban", "unban", "banlist", "clearbans", "checkban",
-        "gban", "globalban", "unglobalban", "gbanlist",
-        "bangroup", "ungroup", "bannedgroups"
+        "ban", "unban", "banlist", "clearbans",
+        "checkban", "gban", "globalban",
+        "unglobalban", "gbanlist", "bangroup",
+        "ungroup", "bannedgroups"
       ]
     },
     {
       title: "➕ ADD & QUEUE SUITE",
-      cmds: ["add", "autoadd", "addqueue", "runadd", "clearaddqueue"]
+      cmds: [
+        "add", "autoadd", "addqueue",
+        "runadd", "clearaddqueue"
+      ]
     },
     {
       title: "👥 GROUP MANAGEMENT",
       cmds: [
-        "link", "warn", "unwarn", "warns", "promote", "demote",
-        "open", "close", "glink", "revoke", "hidetag", "report",
-        "welcome", "goodbye", "setdesc", "setsubject", "tagadmin"
+        "link", "warn", "unwarn", "warns",
+        "promote", "demote", "open", "close",
+        "glink", "revoke", "hidetag", "report",
+        "welcome", "goodbye", "setdesc",
+        "setsubject", "tagadmin"
       ]
     },
     {
       title: "🎭 FUN & VIBES",
       cmds: [
-        "quote", "fact", "joke", "shayari", "roast",
-        "ship", "rate", "truth", "dare", "8ball", "hack", "emoji"
+        "quote", "fact", "joke", "shayari",
+        "roast", "ship", "rate", "truth",
+        "dare", "8ball", "hack", "emoji"
       ]
     },
     {
       title: "🧰 TEXT & FREE TOOLS",
       cmds: [
-        "calc", "coin", "dice", "time", "reverse", "upper",
-        "lower", "count", "encode", "decode", "uuid",
-        "password", "shorturl"
+        "calc", "coin", "dice", "time",
+        "reverse", "upper", "lower", "count",
+        "encode", "decode", "uuid", "password",
+        "shorturl"
       ]
     },
     {
       title: "🩺 TECH & DIAGNOSTICS",
       cmds: [
-        "sysinfo", "envcheck", "apicheck", "ffmpegcheck",
-        "audiocheck", "cmdlist", "gc"
+        "sysinfo", "envcheck", "apicheck",
+        "ffmpegcheck", "audiocheck", "cmdlist", "gc"
       ]
+    },
+    {
+      title: "🪄 MAGIC & DARK WORLD",
+      cmds: MAGIC_COMMANDS
     }
   ];
 
@@ -178,7 +218,6 @@ module.exports = {
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
-
     if (!jid) return;
 
     const prefix = ctx.prefix || config.prefix || ".";
@@ -187,7 +226,10 @@ module.exports = {
     const store = getControlStoreSafe();
 
     const mode = String(
-      store?.mode || ctx.mode || config.botMode || "public"
+      store?.mode ||
+      ctx.mode ||
+      config.botMode ||
+      "public"
     ).toUpperCase();
 
     const uptime = formatUptimeShort();
@@ -215,15 +257,15 @@ module.exports = {
       : `${counts.primary} primary | ${counts.aliases} aliases`;
 
     const header =
-      `╔════════════════════╗\n` +
-      `║   *${botName}*\n` +
-      `╠════════════════════╣\n` +
+      `╔════════════════════════════╗\n` +
+      `║       ✨ *${botName}* ✨\n` +
+      `╠════════════════════════════╣\n` +
       `║ • *Prefix:* ${prefix}\n` +
       `║ • *Mode:* ${mode}\n` +
       `║ • *Uptime:* ${uptime}\n` +
       `║ • *Status:* Online ✅\n` +
-      `╚════════════════════╝\n\n` +
-      `👇 *تمام کمانڈز دیکھنے کے لیے Read More دبائیں*\n`;
+      `╚════════════════════════════╝\n\n` +
+      `👇 *Press Read More to explore all commands.*\n`;
 
     const bodyLines = [
       `📊 *Loaded:* ${loadedText}`,
@@ -232,18 +274,27 @@ module.exports = {
     ];
 
     for (const section of sections) {
-      bodyLines.push(`${section.title} (${section.cmds.length})`);
+      bodyLines.push(
+        `${section.title} (${section.cmds.length})`
+      );
 
       for (const command of section.cmds) {
-        bodyLines.push(`• ${command}`);
+        bodyLines.push(`│ ${command}`);
       }
 
       bodyLines.push("");
     }
 
     bodyLines.push(
-      `📢 ${channelUrl}`,
-      `_Powered by ${botName}_`
+      "━━━━━━━━━━━━━━━━━━━━━━━━",
+      "🪄 *SHAHZAD MD MAGIC WORLD*",
+      "✨ Explore the magic commands.",
+      "",
+      "📢 *OFFICIAL WHATSAPP CHANNEL*",
+      channelUrl,
+      "",
+      `🌐 Powered by ${botName}`,
+      "━━━━━━━━━━━━━━━━━━━━━━━━"
     );
 
     const menuText =
@@ -276,7 +327,6 @@ module.exports = {
       );
     }
 
-    // Send menu voice after the menu message.
     if (typeof sendVoicePayload === "function") {
       try {
         const result = await sendVoicePayload(
@@ -294,7 +344,7 @@ module.exports = {
       }
     } else {
       console.error(
-        "[MENU VOICE] sendVoicePayload is not available. Check lib/voiceHelper.js exports."
+        "[MENU VOICE] sendVoicePayload is unavailable."
       );
     }
   }
