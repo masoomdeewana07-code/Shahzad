@@ -10,7 +10,7 @@ function searchReply(results) {
       `${index + 1}. ${item.title}\n${item.duration ? `⏱️ ${item.duration}\n` : ""}${item.url}`
     ),
     "",
-    "نوٹ: یہ سرچ لنکس ہیں؛ صرف مجاز/آفیشل مواد ہی ڈاؤنلوڈ کیا جا سکتا ہے۔"
+    "نوٹ: یہ سرچ لنکس ہیں؛ صرف مجاز/آفیشل مواد ہی ڈاؤن لوڈ کیا جا سکتا ہے۔"
   ].join("\n");
 }
 
@@ -43,14 +43,16 @@ module.exports = {
         jid,
         {
           video: result.buffer,
-          mimetype: "video/mp4"
+          mimetype: result.mimetype || "video/mp4",
+          caption: result.title || query
         },
         { quoted: msg }
       );
     } catch (error) {
       console.error("[VIDEO ERROR]", error?.message || error);
 
-      const reply = searchReply(error.searchResults) ||
+      const reply =
+        searchReply(error.searchResults) ||
         "❌ مجاز ویڈیو فائل نہیں ملی۔ گانے یا ویڈیو کا نام بدل کر دوبارہ کوشش کریں۔";
 
       await sock.sendMessage(
