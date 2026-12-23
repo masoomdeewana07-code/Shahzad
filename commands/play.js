@@ -12,7 +12,7 @@ function searchReply(results, kind) {
       `${index + 1}. ${item.title}\n${item.duration ? `⏱️ ${item.duration}\n` : ""}${item.url}`
     ),
     "",
-    "نوٹ: یہ سرچ لنکس ہیں؛ صرف مجاز/آفیشل مواد ہی ڈاؤنلوڈ کیا جا سکتا ہے۔"
+    "نوٹ: یہ سرچ لنکس ہیں؛ صرف مجاز/آفیشل مواد ہی ڈاؤن لوڈ کیا جا سکتا ہے۔"
   ].join("\n");
 }
 
@@ -45,7 +45,7 @@ module.exports = {
         jid,
         {
           audio: result.buffer,
-          mimetype: result.mimetype,
+          mimetype: result.mimetype || "audio/mpeg",
           ptt: false
         },
         { quoted: msg }
@@ -53,7 +53,8 @@ module.exports = {
     } catch (error) {
       console.error("[PLAY ERROR]", error?.message || error);
 
-      const reply = searchReply(error.searchResults, "audio") ||
+      const reply =
+        searchReply(error.searchResults, "audio") ||
         "❌ مجاز آڈیو فائل نہیں ملی۔ گانے کا نام یا لکھائی بدل کر دوبارہ کوشش کریں۔";
 
       await sock.sendMessage(
