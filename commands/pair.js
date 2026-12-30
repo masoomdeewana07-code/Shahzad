@@ -1,3 +1,4 @@
+
 const {
   normalizePhone,
   sanitizeSessionId
@@ -15,12 +16,21 @@ function getVerifiedSenderNumber(msg, ctx) {
 
   for (const value of candidates) {
     const jid = String(value);
-    if (!jid.includes("@s.whatsapp.net") && !jid.includes("@c.us")) {
+
+    if (
+      !jid.includes("@s.whatsapp.net") &&
+      !jid.includes("@c.us")
+    ) {
       continue;
     }
 
-    const number = normalizePhone(jid.split("@")[0].split(":")[0]);
-    if (/^\d{10,15}$/.test(number)) return number;
+    const number = normalizePhone(
+      jid.split("@")[0].split(":")[0]
+    );
+
+    if (/^[1-9]\d{7,14}$/.test(number)) {
+      return number;
+    }
   }
 
   return "";
@@ -37,7 +47,10 @@ module.exports = {
 
   async execute(sock, msg, ctx = {}) {
     const chatJid = ctx.jid || msg?.key?.remoteJid;
+
     if (!chatJid) return;
+
+    const isGroup = chatJid.endsWith("@g.us");
 
     const senderNumber = getVerifiedSenderNumber(msg, ctx);
 
@@ -45,7 +58,7 @@ module.exports = {
       await sock.sendMessage(
         chatJid,
         {
-          text: "I could not verify your phone number from this chat. Please send .pair in a private chat with the bot."
+          text: "I could not verify your WhatsApp number. Please try again."
         },
         { quoted: msg }
       ).catch(() => {});
@@ -56,11 +69,14 @@ module.exports = {
       ctx.argsText || (ctx.args || []).join(" ")
     );
 
-    if (suppliedNumber && suppliedNumber !== senderNumber) {
+    if (
+      suppliedNumber &&
+      suppliedNumber !== senderNumber
+    ) {
       await sock.sendMessage(
         chatJid,
         {
-          text: "For account security, you can only pair the WhatsApp number sending this command."
+          text: "You can only pair the WhatsApp account sending this command."
         },
         { quoted: msg }
       ).catch(() => {});
@@ -78,13 +94,17 @@ module.exports = {
     ) {
       await sock.sendMessage(
         chatJid,
-        { text: "Pairing service is not ready. Please try again later." },
+        {
+          text: "Pairing service is not ready. Please try again later."
+        },
         { quoted: msg }
       ).catch(() => {});
       return;
     }
 
-    const sessionId = sanitizeSessionId(`user_${senderNumber}`);
+    const sessionId = sanitizeSessionId(
+      `user_${senderNumber}`
+    );
 
     if (!sessionId) {
       await sock.sendMessage(
@@ -98,7 +118,9 @@ module.exports = {
     if (manager.hasSavedCreds?.(sessionId)) {
       await sock.sendMessage(
         chatJid,
-        { text: "This number already has a saved WhatsApp session." },
+        {
+          text: "This number already has a saved WhatsApp session."
+        },
         { quoted: msg }
       ).catch(() => {});
       return;
@@ -113,7 +135,9 @@ module.exports = {
     ) {
       await sock.sendMessage(
         chatJid,
-        { text: "The bot has reached its configured session capacity. Please try again later." },
+        {
+          text: "The bot has reached its configured session capacity. Please try again later."
+        },
         { quoted: msg }
       ).catch(() => {});
       return;
@@ -126,41 +150,42 @@ module.exports = {
         handlers
       );
 
-      const privateJid = `${senderNumber}@s.whatsapp.net`;
+      const pairingMessage = [
+        "✨ SHAHZAD MD — PAIRING CODE",
+        "",
+        `Number: +${senderNumber}`,
+        "",
+        "YOUR PAIRING CODE",
+        "```",
+        code,
+        "```",
+        "",
+        "1. Open WhatsApp on your phone.",
+        "2. Open Linked Devices.",
+        "3. Select Link a Device.",
+        "4. Enter the pairing code.",
+        "",
+        "Never share this code with anyone."
+      ].join("\n");
 
-      await sock.sendMessage(privateJid, {
-        text: [
-          "✨ SHAHZAD MD — PAIRING CODE",
-          "",
-          `Number: +${senderNumber}`,
-          "",
-          "YOUR PAIRING CODE",
-          "```",
-          code,
-          "```",
-          "",
-          "1. Open WhatsApp on your phone.",
-          "2. Open Linked Devices.",
-          "3. Select Link a Device.",
-          "4. Enter the pairing code.",
-          "",
-          "Never share this code with anyone."
-        ].join("\n")
-      });
+      // Send the pairing code only to the chat where .pair was used.
+      await sock.sendMessage(
+        chatJid,
+        { text: pairingMessage },
+        { quoted: msg }
+      );
 
-      if (chatJid.endsWith("@g.us")) {
-        await sock.sendMessage(
-          chatJid,
-          { text: "Your pairing code has been sent to your private WhatsApp chat." },
-          { quoted: msg }
-        ).catch(() => {});
-      }
     } catch (error) {
-      console.error("[PAIR COMMAND ERROR]", error?.stack || error);
+      console.error(
+        "[PAIR COMMAND ERROR]",
+        error?.stack || error
+      );
 
       await sock.sendMessage(
         chatJid,
-        { text: `Pairing failed: ${error?.message || "Unknown error"}` },
+        {
+          text: "Pairing failed. Please try again later."
+        },
         { quoted: msg }
       ).catch(() => {});
     }
