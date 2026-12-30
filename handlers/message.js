@@ -3,6 +3,7 @@ const modeStore = require("../lib/modeStore");
 const database = require("../lib/database");
 const { isOwner } = require("../lib/permissions");
 const mediaHandlers = require("./media");
+const { handleAntiLink } = require("../lib/antiLink");
 
 let botControl = null;
 try {
@@ -38,130 +39,48 @@ const seenMessages = new Map();
 const cooldownMap = new Map();
 
 const DEFAULT_COMMAND_EMOJIS = {
-  aconv: "🎧",
-  add: "➕",
-  addqueue: "📥",
-  admin: "👑",
-  admins: "🛡️",
-  alive: "✅",
-  antilink: "🛡️",
-  apicheck: "🌐",
-  as: "🔊",
-  audio: "🎵",
-  audiocheck: "🔊",
-  audioconvert: "🎧",
-  audiosticker: "🎧",
-  autoadd: "🔁",
-  autoreact: "😎",
-  ban: "⛔",
-  bangroup: "🚫",
-  bannedgroups: "🚫",
-  banlist: "📋",
-  bigbroadcast: "📢",
-  calc: "🧮",
-  checkban: "🔍",
-  clearaddqueue: "🧹",
-  clearbans: "🧹",
-  clearmembers: "🧹",
-  close: "🔒",
-  cmdlist: "🧩",
-  coin: "🪙",
-  creator: "👑",
-  ctrl: "🎛️",
-  demote: "⬇️",
-  dice: "🎲",
-  dp: "🖼️",
-  envcheck: "🔐",
-  fb: "📘",
-  ffmpegcheck: "🎬",
-  film: "🎥",
-  gban: "🌐",
-  gbanlist: "🌐",
-  gc: "🧹",
-  ghostkick: "👻",
-  glink: "🔗",
-  groupban: "🚫",
-  groupunban: "✅",
-  help: "📜",
-  hidetag: "🙈",
-  ig: "📸",
-  img: "🖼️",
-  insta: "📸",
-  k: "👢",
-  kick: "👢",
-  kickall: "💥",
-  kickbots: "🤖",
-  kicknonadmins: "🧹",
-  kickwarn: "⚠️",
-  list: "📜",
-  listall: "📋",
-  lo: "❤️",
-  love: "❤️",
-  m: "📜",
-  me: "🎙️",
-  mentionall: "📢",
-  menu: "📜",
-  mode: "⚙️",
-  movie: "🎥",
-  mp3: "🎧",
-  myvoice: "🎙️",
-  open: "🔓",
-  owner: "👑",
-  photo: "🖼️",
-  ping: "🏓",
-  play: "🎵",
-  playaudio: "🎵",
-  playvideo: "🎬",
-  private: "🔒",
-  promote: "⬆️",
-  public: "🌍",
-  react: "😎",
-  remove: "👢",
-  repair: "🔧",
-  report: "🚨",
-  revoke: "♻️",
-  rk: "👢",
-  runadd: "🚀",
-  rvo: "🔓",
-  rx: "😎",
-  s: "🎨",
-  searchyt: "🔎",
-  simage: "🎨",
-  song: "🎵",
-  speaker: "🔊",
-  speed: "⚡",
-  ss: "🔊",
-  ssticker: "🔊",
-  status: "📊",
-  sticker: "🎨",
-  stickervideo: "🎞️",
-  sv: "🎞️",
-  sysinfo: "🖥️",
-  tagadmins: "🛡️",
-  tagall: "📢",
-  tagallnum: "📢",
-  taglines: "📢",
-  time: "🕒",
-  tiktok: "🎵",
-  toaudio: "🎧",
-  tomp3: "🎧",
-  tt: "🎵",
-  tts: "🗣️",
-  unban: "✅",
-  unglobalban: "✅",
-  ungroup: "✅",
-  unwarn: "✅",
-  video: "🎬",
-  videoaudio: "🎧",
-  viewonce: "🔓",
-  voice: "🎙️",
-  vv: "🔓",
-  warn: "⚠️",
-  warns: "⚠️",
-  wipegroup: "💥",
-  yt: "▶️",
-  ytmp4: "🎬",
-  yts: "🔎",
+  aconv: "🎧", add: "➕", addqueue: "📥",
+  admin: "👑", admins: "🛡️", alive: "✅",
+  antilink: "🛡️", apicheck: "🌐", as: "🔊",
+  audio: "🎵", audiocheck: "🔊", audioconvert: "🎧",
+  audiosticker: "🎧", autoadd: "🔁", autoreact: "😎",
+  ban: "⛔", bangroup: "🚫", bannedgroups: "🚫",
+  banlist: "📋", bigbroadcast: "📢", calc: "🧮",
+  checkban: "🔍", clearaddqueue: "🧹", clearbans: "🧹",
+  clearmembers: "🧹", close: "🔒", cmdlist: "🧩",
+  coin: "🪙", creator: "👑", ctrl: "🎛️",
+  demote: "⬇️", dice: "🎲", dp: "🖼️",
+  envcheck: "🔐", fb: "📘", ffmpegcheck: "🎬",
+  film: "🎥", gban: "🌐", gbanlist: "🌐",
+  gc: "🧹", ghostkick: "👻", glink: "🔗",
+  groupban: "🚫", groupunban: "✅", help: "📜",
+  hidetag: "🙈", ig: "📸", img: "🖼️",
+  insta: "📸", k: "👢", kick: "👢",
+  kickall: "💥", kickbots: "🤖",
+  kicknonadmins: "🧹", kickwarn: "⚠️",
+  list: "📜", listall: "📋", lo: "❤️",
+  love: "❤️", m: "📜", me: "🎙️",
+  mentionall: "📢", menu: "📜", mode: "⚙️",
+  movie: "🎥", mp3: "🎧", myvoice: "🎙️",
+  open: "🔓", owner: "👑", photo: "🖼️",
+  ping: "🏓", play: "🎵", playaudio: "🎵",
+  playvideo: "🎬", private: "🔒", promote: "⬆️",
+  public: "🌍", react: "😎", remove: "👢",
+  repair: "🔧", report: "🚨", revoke: "♻️",
+  rk: "👢", runadd: "🚀", rvo: "🔓",
+  rx: "😎", s: "🎨", searchyt: "🔎",
+  simage: "🎨", song: "🎵", speaker: "🔊",
+  speed: "⚡", ss: "🔊", ssticker: "🔊",
+  status: "📊", sticker: "🎨", stickervideo: "🎞️",
+  sv: "🎞️", sysinfo: "🖥️", tagadmins: "🛡️",
+  tagall: "📢", tagallnum: "📢", taglines: "📢",
+  time: "🕒", tiktok: "🎵", toaudio: "🎧",
+  tomp3: "🎧", tt: "🎵", tts: "🗣️",
+  unban: "✅", unglobalban: "✅", ungroup: "✅",
+  unwarn: "✅", video: "🎬", videoaudio: "🎧",
+  viewonce: "🔓", voice: "🎙️", vv: "🔓",
+  warn: "⚠️", warns: "⚠️", wipegroup: "💥",
+  yt: "▶️", ytmp4: "🎬", yts: "🔎",
   ytsearch: "🔎"
 };
 
@@ -221,24 +140,17 @@ const COMMAND_ALIAS_MAP = {
 };
 
 const MODE_BYPASS_COMMANDS = new Set([
-  "mode",
-  "public",
-  "private",
-  "ctrl",
-  "repair",
-  "envcheck",
-  "apicheck",
-  "ffmpegcheck",
-  "audiocheck",
-  "cmdlist",
-  "sysinfo",
-  "status",
-  "ping",
-  "gc"
+  "mode", "public", "private", "ctrl", "repair",
+  "envcheck", "apicheck", "ffmpegcheck",
+  "audiocheck", "cmdlist", "sysinfo",
+  "status", "ping", "gc"
 ]);
 
 function normalizeId(jid = "") {
-  return String(jid || "").split(":")[0].split("@")[0].trim();
+  return String(jid || "")
+    .split(":")[0]
+    .split("@")[0]
+    .trim();
 }
 
 function cleanupSeenMessages(now = Date.now()) {
@@ -295,9 +207,9 @@ function writeSettingsDb(data) {
   return false;
 }
 
-function readCurrentMode(fallbackMode) {
+function readCurrentMode(fallbackMode, sessionId) {
   if (typeof modeStore.getMode === "function") {
-    return modeStore.getMode();
+    return modeStore.getMode(sessionId);
   }
 
   if (typeof modeStore.readMode === "function") {
@@ -319,14 +231,14 @@ function extractMessageText(msg) {
 
   return String(
     m.conversation ||
-      m.extendedTextMessage?.text ||
-      m.imageMessage?.caption ||
-      m.videoMessage?.caption ||
-      m.documentMessage?.caption ||
-      m.buttonsResponseMessage?.selectedButtonId ||
-      m.listResponseMessage?.singleSelectReply?.selectedRowId ||
-      m.templateButtonReplyMessage?.selectedId ||
-      ""
+    m.extendedTextMessage?.text ||
+    m.imageMessage?.caption ||
+    m.videoMessage?.caption ||
+    m.documentMessage?.caption ||
+    m.buttonsResponseMessage?.selectedButtonId ||
+    m.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    m.templateButtonReplyMessage?.selectedId ||
+    ""
   );
 }
 
@@ -350,7 +262,10 @@ function extractSenderJid(msg, sock) {
 function checkOwner(msg, senderJid, sock, cfg) {
   if (msg?.key?.fromMe) return true;
 
-  const botNum = normalizeId(sock?.user?.id || sock?.user?.lid || "");
+  const botNum = normalizeId(
+    sock?.user?.id || sock?.user?.lid || ""
+  );
+
   const senderNum = normalizeId(senderJid);
 
   if (botNum && senderNum && botNum === senderNum) {
@@ -373,8 +288,8 @@ function matchPrefix(text, primaryPrefix) {
     ...new Set([primaryPrefix, ...DEFAULT_PREFIXES].filter(Boolean))
   ];
 
-  for (const p of prefixes) {
-    if (text.startsWith(p)) return p;
+  for (const prefix of prefixes) {
+    if (text.startsWith(prefix)) return prefix;
   }
 
   return null;
@@ -574,26 +489,46 @@ async function handleMessage(
   const senderJid = extractSenderJid(msg, sock);
   const owner = checkOwner(msg, senderJid, sock, cfg);
 
+  const sessionId = runtime?.sessionId || "default";
+
   const currentMode = readCurrentMode(
-    runtime?.mode || cfg.botMode || cfg.mode || "public"
+    runtime?.mode || cfg.botMode || cfg.mode || "public",
+    sessionId
   );
 
   if (runtime) {
     runtime.mode = currentMode;
   }
 
+  const text = extractMessageText(msg).trim();
+  const isGroup = jid.endsWith("@g.us");
+
+  // Check anti-link on all group messages, not only commands.
+  if (isGroup && text) {
+    try {
+      const handled = await handleAntiLink(sock, msg, {
+        text,
+        senderJid,
+        isOwner: owner,
+        sessionId
+      });
+
+      if (handled) return;
+    } catch (error) {
+      console.error("[ANTILINK HANDLER ERROR]", error?.stack || error);
+    }
+  }
+
   if (currentMode === "private" && !owner) {
     return;
   }
 
-  const sessionId = runtime?.sessionId || "default";
   const primaryPrefix =
     runtime?.prefix ||
-    modeStore.getPrefix?.() ||
+    modeStore.getPrefix?.(sessionId) ||
     cfg.prefix ||
     ".";
 
-  const text = extractMessageText(msg).trim();
   const prefix = matchPrefix(text, primaryPrefix);
 
   if (!prefix) return;
@@ -618,15 +553,12 @@ async function handleMessage(
     return;
   }
 
-  const isGroup = jid.endsWith("@g.us");
-
   if (command.groupOnly && !isGroup) {
     await sock.sendMessage(
       jid,
       { text: "This command can only be used in groups." },
       { quoted: msg }
     ).catch(() => {});
-
     return;
   }
 
@@ -719,7 +651,7 @@ async function handleMessage(
 
     getReactSettings: () => getReactSettings(sessionId),
 
-    setReactSettings: (patch) =>
+    setReactSettings: patch =>
       setReactSettings(sessionId, patch),
 
     config: cfg
