@@ -1,8 +1,11 @@
-
 const {
   loadStore,
   saveStore
 } = require("../lib/groupGuard");
+
+const {
+  getScopeKey
+} = require("../lib/antiLink");
 
 function normalizeId(value = "") {
   return String(value || "")
@@ -63,7 +66,9 @@ module.exports = {
       if (!permissions.senderAdmin) {
         await sock.sendMessage(
           jid,
-          { text: "Only group admins can change anti-link settings." },
+          {
+            text: "Only group admins can change anti-link settings."
+          },
           { quoted: msg }
         );
         return;
@@ -73,18 +78,16 @@ module.exports = {
         .trim()
         .toLowerCase();
 
-      const store = loadStore() || {};
+      const store = loadStore();
 
-      if (!store.antilink || typeof store.antilink !== "object") {
-        store.antilink = {};
-      }
+      store.antilink ||= {};
+      store.warnings ||= {};
 
-      if (!store.antilinkWarnings || typeof store.antilinkWarnings !== "object") {
-        store.antilinkWarnings = {};
-      }
+      const scope = getScopeKey(ctx.sessionId, jid);
+      const warningPrefix = `${scope}:`;
 
       if (!["on", "off", "status", "reset"].includes(action)) {
-        const enabled = Boolean(store.antilink[jid]);
+        const enabled = Boolean(store.antilink[scope]);
 
         await sock.sendMessage(
           jid,
@@ -95,7 +98,7 @@ module.exports = {
               ".link on - Enable protection\n" +
               ".link off - Disable protection\n" +
               ".link status - Check protection status\n" +
-              ".link reset - Reset group warning records"
+              ".link reset - Reset this session's warning records"
           },
           { quoted: msg }
         );
@@ -105,25 +108,28 @@ module.exports = {
       if (action === "on" && !permissions.botAdmin) {
         await sock.sendMessage(
           jid,
-          { text: "Make SHAHZAD MD a group admin before enabling anti-link." },
+          {
+            text: "Make the bot a group admin before enabling anti-link."
+          },
           { quoted: msg }
         );
         return;
       }
 
       if (action === "status") {
-        const enabled = Boolean(store.antilink[jid]);
-        const records = store.antilinkWarnings[jid] || {};
+        const count = Object.keys(store.warnings)
+          .filter(key => key.startsWith(warningPrefix))
+          .length;
 
         await sock.sendMessage(
           jid,
           {
             text:
-              `Anti-link: ${enabled ? "ON" : "OFF"}\n` +
-              `Warning records: ${Object.keys(records).length}\n` +
+              `Anti-link: ${store.antilink[scope] ? "ON" : "OFF"}\n` +
+              `Warning records: ${count}\n` +
               "First violation: Delete link + warning\n" +
               "Second violation: Delete link + warning\n" +
-              "Third violation: Delete link + remove member"
+              "Third violation: Delete link + removal attempt"
           },
           { quoted: msg }
         );
@@ -131,22 +137,25 @@ module.exports = {
       }
 
       if (action === "reset") {
-        store.antilinkWarnings[jid] = {};
+        for (const key of Object.keys(store.warnings)) {
+          if (key.startsWith(warningPrefix)) {
+            delete store.warnings[key];
+          }
+        }
+
         await saveStore(store);
 
         await sock.sendMessage(
           jid,
-          { text: "Anti-link warning records have been reset." },
+          {
+            text: "Anti-link warning records for this bot session have been reset."
+          },
           { quoted: msg }
         );
         return;
       }
 
-      if (action === "on" && !store.antilinkWarnings[jid]) {
-        store.antilinkWarnings[jid] = {};
-      }
-
-      store.antilink[jid] = action === "on";
+      store.antilink[scope] = action === "on";
 
       await saveStore(store);
 
@@ -154,7 +163,7 @@ module.exports = {
         jid,
         {
           text: action === "on"
-            ? "Anti-link enabled. First and second violations receive warnings. The third violation results in removal."
+            ? "Anti-link enabled. Links from non-admin members will be deleted and warnings will be counted. The third violation triggers a removal attempt."
             : "Anti-link disabled. Automatic link protection is now off."
         },
         { quoted: msg }
@@ -164,7 +173,9 @@ module.exports = {
 
       await sock.sendMessage(
         jid,
-        { text: "Unable to update anti-link settings. Check bot permissions." },
+        {
+          text: "Unable to update anti-link settings. Check bot and group admin permissions."
+        },
         { quoted: msg }
       ).catch(() => {});
     }
