@@ -1,4 +1,3 @@
-
 const fs = require("fs");
 const path = require("path");
 const config = require("./config");
@@ -69,6 +68,14 @@ function getMenuDpUrl() {
     config.menuImageUrl ||
     DEFAULT_DP_URL
   );
+}
+
+function getBridgeUrl() {
+  return String(
+    process.env.YT_DOWNLOAD_API_URL ||
+    config.ytDownloadApiUrl ||
+    ""
+  ).trim();
 }
 
 /*
@@ -559,13 +566,20 @@ async function startBot(options = {}) {
           config.pairingCodeTtlSeconds
       });
 
+    const bridgeUrl = getBridgeUrl();
+    console.log(
+      "[BRIDGE] YT_DOWNLOAD_API_URL configured:",
+      Boolean(bridgeUrl)
+    );
+
     const runtime = {
       startedAt: Date.now(),
       ready: false,
       lastError: null,
       mode: modeState.mode || config.botMode,
       prefix: modeState.prefix || config.prefix,
-      botName: config.botName
+      botName: config.botName,
+      ytDownloadApiUrl: bridgeUrl
     };
 
     const handlers = {
@@ -659,7 +673,8 @@ async function startBot(options = {}) {
               commands,
               {
                 ...runtime,
-                sessionId
+                sessionId,
+                store: sock?.store || sessionManager?.store || null
               },
               config
             );
@@ -724,7 +739,8 @@ async function main() {
       ready: false,
       lastError: null,
       mode: config.botMode,
-      prefix: config.prefix
+      prefix: config.prefix,
+      ytDownloadApiUrl: getBridgeUrl()
     },
 
     sessionManager: null,
