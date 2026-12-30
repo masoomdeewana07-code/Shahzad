@@ -13,6 +13,7 @@
       "handlers/**",
       "lib/**",
       "commands/**",
+      "bridge/**",
       "web/**"
     ]
   },
