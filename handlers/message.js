@@ -1,4 +1,3 @@
-
 const baseConfig = require("../config");
 const modeStore = require("../lib/modeStore");
 const database = require("../lib/database");
@@ -646,6 +645,9 @@ async function handleMessage(
     msg.message?.stickerMessage?.contextInfo ||
     {};
 
+  const quotedMessage = contextInfo?.quotedMessage || null;
+  const store = runtime?.store || sock?.store || null;
+
   const ctx = {
     sock,
     msg,
@@ -669,6 +671,8 @@ async function handleMessage(
     args,
     argsText: args.join(" "),
     media,
+    quotedMessage,
+    store,
     runtime,
     commands,
     registry: commands,
