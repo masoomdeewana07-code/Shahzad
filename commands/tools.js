@@ -1,4 +1,3 @@
-
 const crypto = require("crypto");
 
 function safeEvalMath(expression) {
@@ -21,10 +20,14 @@ function safeEvalMath(expression) {
       const operator = input[position];
 
       if (operator !== "+" && operator !== "-") break;
+
       position++;
 
       const right = parseTerm();
-      value = operator === "+" ? value + right : value - right;
+
+      value = operator === "+"
+        ? value + right
+        : value - right;
     }
 
     return value;
@@ -37,11 +40,15 @@ function safeEvalMath(expression) {
       const operator = input[position];
 
       if (!["*", "/", "%"].includes(operator)) break;
+
       position++;
 
       const right = parsePower();
 
-      if ((operator === "/" || operator === "%") && right === 0) {
+      if (
+        (operator === "/" || operator === "%") &&
+        right === 0
+      ) {
         throw new Error("Cannot divide by zero.");
       }
 
@@ -82,6 +89,7 @@ function safeEvalMath(expression) {
   function parsePrimary() {
     if (input[position] === "(") {
       position++;
+
       const value = parseExpression();
 
       if (input[position] !== ")") {
@@ -100,6 +108,7 @@ function safeEvalMath(expression) {
     }
 
     position += match[0].length;
+
     return Number(match[0]);
   }
 
@@ -114,22 +123,24 @@ function safeEvalMath(expression) {
 
 module.exports = {
   name: "calc",
-  aliases: ["say", "jid", "uuid"],
+  aliases: [
+    "say",
+    "uuid"
+  ],
   category: "tools",
-
-  description: "Calculator, text reply, JID information and UUID generator",
+  description: "Calculator, text reply, and UUID generator",
 
   async execute(sock, msg, ctx = {}) {
-    const jid = ctx?.jid || msg?.key?.remoteJid;
+    const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
     const cmd = String(
-      ctx?.commandName || "calc"
+      ctx.commandName || ctx.command || "calc"
     ).toLowerCase();
 
     const text = String(
-      ctx?.argsText ||
-      (Array.isArray(ctx?.args) ? ctx.args.join(" ") : "")
+      ctx.argsText ||
+      (Array.isArray(ctx.args) ? ctx.args.join(" ") : "")
     ).trim();
 
     const send = async (message, quoted = true) => {
@@ -141,43 +152,26 @@ module.exports = {
     };
 
     try {
-      // UUID
       if (cmd === "uuid") {
         return send(
           `🆔 *UUID*\n\n${crypto.randomUUID()}`
         );
       }
 
-      // JID INFORMATION
-      if (cmd === "jid") {
-        const sender =
-          ctx?.senderJid ||
-          msg?.key?.participant ||
-          msg?.key?.remoteJid ||
-          "Unknown";
-
-        return send(
-          "╭━━〔 📍 JID INFORMATION 〕━━╮\n\n" +
-          `Chat JID:\n${jid}\n\n` +
-          `Sender JID:\n${sender}\n\n` +
-          "╰━━━━━━━━━━━━━━━━━━━━╯"
-        );
-      }
-
-      // SAY
       if (cmd === "say") {
         if (!text) {
           return send("Usage: `.say Your text here`");
         }
 
         if (text.length > 3000) {
-          return send("❌ Text is too long. Maximum 3000 characters.");
+          return send(
+            "Text is too long. Maximum 3000 characters."
+          );
         }
 
         return send(text, false);
       }
 
-      // CALCULATOR
       if (!text) {
         return send(
           "🧮 *CALCULATOR*\n\n" +
