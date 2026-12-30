@@ -1,8 +1,30 @@
-
 const {
   normalizePhone,
   sanitizeSessionId
 } = require("../lib/sessionManager");
+
+function getVerifiedSenderNumber(msg, ctx) {
+  const candidates = [
+    ctx?.senderJid,
+    ctx?.sender,
+    msg?.key?.participantPn,
+    msg?.key?.participantAlt,
+    msg?.key?.participant,
+    msg?.key?.remoteJid
+  ].filter(Boolean);
+
+  for (const value of candidates) {
+    const jid = String(value);
+    if (!jid.includes("@s.whatsapp.net") && !jid.includes("@c.us")) {
+      continue;
+    }
+
+    const number = normalizePhone(jid.split("@")[0].split(":")[0]);
+    if (/^\d{10,15}$/.test(number)) return number;
+  }
+
+  return "";
+}
 
 module.exports = {
   name: "pair",
@@ -15,35 +37,33 @@ module.exports = {
 
   async execute(sock, msg, ctx = {}) {
     const chatJid = ctx.jid || msg?.key?.remoteJid;
-    const senderJid =
-      ctx.senderJid ||
-      ctx.sender ||
-      msg?.key?.participant ||
-      chatJid;
+    if (!chatJid) return;
 
-    if (!chatJid || !senderJid) return;
+    const senderNumber = getVerifiedSenderNumber(msg, ctx);
 
-    const senderNumber = normalizePhone(
-      String(senderJid).split("@")[0].split(":")[0]
-    );
+    if (!senderNumber) {
+      await sock.sendMessage(
+        chatJid,
+        {
+          text: "I could not verify your phone number from this chat. Please send .pair in a private chat with the bot."
+        },
+        { quoted: msg }
+      ).catch(() => {});
+      return;
+    }
 
     const suppliedNumber = normalizePhone(
       ctx.argsText || (ctx.args || []).join(" ")
     );
 
-    const phone = suppliedNumber || senderNumber;
-
-    if (!/^\d{10,15}$/.test(senderNumber)) {
-      await sock.sendMessage(chatJid, {
-        text: "Your WhatsApp number could not be verified."
-      }, { quoted: msg }).catch(() => {});
-      return;
-    }
-
-    if (phone !== senderNumber) {
-      await sock.sendMessage(chatJid, {
-        text: "For account security, you can only pair your own WhatsApp number."
-      }, { quoted: msg }).catch(() => {});
+    if (suppliedNumber && suppliedNumber !== senderNumber) {
+      await sock.sendMessage(
+        chatJid,
+        {
+          text: "For account security, you can only pair the WhatsApp number sending this command."
+        },
+        { quoted: msg }
+      ).catch(() => {});
       return;
     }
 
@@ -56,45 +76,53 @@ module.exports = {
       !manager ||
       typeof manager.requestPairingCode !== "function"
     ) {
-      await sock.sendMessage(chatJid, {
-        text: "Pairing service is not ready. Please try again later."
-      }, { quoted: msg }).catch(() => {});
+      await sock.sendMessage(
+        chatJid,
+        { text: "Pairing service is not ready. Please try again later." },
+        { quoted: msg }
+      ).catch(() => {});
       return;
     }
 
-    const sessionId = sanitizeSessionId(`user_${phone}`);
+    const sessionId = sanitizeSessionId(`user_${senderNumber}`);
 
     if (!sessionId) {
-      await sock.sendMessage(chatJid, {
-        text: "Unable to create a valid session."
-      }, { quoted: msg }).catch(() => {});
+      await sock.sendMessage(
+        chatJid,
+        { text: "Unable to create a valid session." },
+        { quoted: msg }
+      ).catch(() => {});
       return;
     }
 
-    if (manager.hasSavedCreds(sessionId)) {
-      await sock.sendMessage(chatJid, {
-        text: "This number already has a saved WhatsApp session."
-      }, { quoted: msg }).catch(() => {});
+    if (manager.hasSavedCreds?.(sessionId)) {
+      await sock.sendMessage(
+        chatJid,
+        { text: "This number already has a saved WhatsApp session." },
+        { quoted: msg }
+      ).catch(() => {});
       return;
     }
 
-    const maxSessions = Number(manager.maxSessions || 0);
     const stats = manager.getStats?.() || {};
+    const maxSessions = Number(manager.maxSessions || 0);
 
     if (
       maxSessions > 0 &&
       Number(stats.activeSessions || 0) >= maxSessions
     ) {
-      await sock.sendMessage(chatJid, {
-        text: "The bot has reached its configured session capacity. Please try again later."
-      }, { quoted: msg }).catch(() => {});
+      await sock.sendMessage(
+        chatJid,
+        { text: "The bot has reached its configured session capacity. Please try again later." },
+        { quoted: msg }
+      ).catch(() => {});
       return;
     }
 
     try {
       const code = await manager.requestPairingCode(
         sessionId,
-        phone,
+        senderNumber,
         handlers
       );
 
@@ -104,10 +132,10 @@ module.exports = {
         text: [
           "✨ SHAHZAD MD — PAIRING CODE",
           "",
-          `Number: +${phone}`,
+          `Number: +${senderNumber}`,
           "",
           "YOUR PAIRING CODE",
-          "```text",
+          "```",
           code,
           "```",
           "",
@@ -121,16 +149,20 @@ module.exports = {
       });
 
       if (chatJid.endsWith("@g.us")) {
-        await sock.sendMessage(chatJid, {
-          text: "Your pairing code has been sent to your private WhatsApp chat."
-        }, { quoted: msg }).catch(() => {});
+        await sock.sendMessage(
+          chatJid,
+          { text: "Your pairing code has been sent to your private WhatsApp chat." },
+          { quoted: msg }
+        ).catch(() => {});
       }
     } catch (error) {
       console.error("[PAIR COMMAND ERROR]", error?.stack || error);
 
-      await sock.sendMessage(chatJid, {
-        text: `Pairing failed: ${error?.message || "Unknown error"}`
-      }, { quoted: msg }).catch(() => {});
+      await sock.sendMessage(
+        chatJid,
+        { text: `Pairing failed: ${error?.message || "Unknown error"}` },
+        { quoted: msg }
+      ).catch(() => {});
     }
   }
 };
