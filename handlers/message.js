@@ -1,3 +1,4 @@
+
 const baseConfig = require("../config");
 const modeStore = require("../lib/modeStore");
 const database = require("../lib/database");
@@ -153,6 +154,28 @@ function normalizeId(jid = "") {
     .trim();
 }
 
+function getSenderAliases(msg, sock) {
+  const key = msg?.key || {};
+
+  const aliases = [
+    key.participant,
+    key.participantAlt
+  ];
+
+  if (key.fromMe) {
+    aliases.push(
+      sock?.user?.id,
+      sock?.user?.lid
+    );
+  }
+
+  return [...new Set(
+    aliases.filter(value =>
+      typeof value === "string" && value.trim()
+    )
+  )];
+}
+
 function cleanupSeenMessages(now = Date.now()) {
   if (seenMessages.size < 200) return;
 
@@ -254,9 +277,15 @@ function extractSenderJid(msg, sock) {
 
   const chatJid = msg?.key?.remoteJid || "";
 
-  return chatJid.endsWith("@g.us")
-    ? msg?.key?.participant || chatJid
-    : chatJid;
+  if (chatJid.endsWith("@g.us")) {
+    return (
+      msg?.key?.participant ||
+      msg?.key?.participantAlt ||
+      chatJid
+    );
+  }
+
+  return chatJid;
 }
 
 function checkOwner(msg, senderJid, sock, cfg) {
@@ -487,6 +516,13 @@ async function handleMessage(
 
   const isFromMe = Boolean(msg.key?.fromMe);
   const senderJid = extractSenderJid(msg, sock);
+  const senderAliases = getSenderAliases(msg, sock);
+
+  const senderAltJid =
+    msg.key?.participantAlt ||
+    senderAliases.find(alias => alias !== senderJid) ||
+    "";
+
   const owner = checkOwner(msg, senderJid, sock, cfg);
 
   const sessionId = runtime?.sessionId || "default";
@@ -509,6 +545,8 @@ async function handleMessage(
       const handled = await handleAntiLink(sock, msg, {
         text,
         senderJid,
+        senderAltJid,
+        senderAliases,
         isOwner: owner,
         sessionId
       });
@@ -600,6 +638,14 @@ async function handleMessage(
     mediaHelper?.findMediaNode?.(msg) ||
     null;
 
+  const contextInfo =
+    msg.message?.extendedTextMessage?.contextInfo ||
+    msg.message?.imageMessage?.contextInfo ||
+    msg.message?.videoMessage?.contextInfo ||
+    msg.message?.documentMessage?.contextInfo ||
+    msg.message?.stickerMessage?.contextInfo ||
+    {};
+
   const ctx = {
     sock,
     msg,
@@ -608,6 +654,9 @@ async function handleMessage(
     isGroup,
     sender: senderJid,
     senderJid,
+    senderAltJid,
+    senderAliases,
+    mentionedJid: contextInfo.mentionedJid || [],
     isOwner: owner,
     isFromMe,
     prefix,
