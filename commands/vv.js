@@ -2,6 +2,29 @@ const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 
 const BOT_SIGNATURE = "SHAHZAD ZAKHMI MD";
 
+function hasValidMediaKey(media) {
+  if (!media || typeof media !== "object") return false;
+  const key = media.mediaKey;
+  if (!key) return false;
+  if (Buffer.isBuffer(key)) return key.length > 0;
+  if (key instanceof Uint8Array) return key.length > 0;
+  if (typeof key === "object") {
+    const vals = Object.values(key);
+    return vals.length > 0;
+  }
+  return false;
+}
+
+function normalizeMediaKey(media) {
+  if (!hasValidMediaKey(media)) return media;
+  const key = media.mediaKey;
+  if (Buffer.isBuffer(key)) return media;
+  if (key instanceof Uint8Array) {
+    return { ...media, mediaKey: Buffer.from(key) };
+  }
+  return { ...media, mediaKey: Buffer.from(Object.values(key)) };
+}
+
 function stripOuterWrappers(msg) {
   let current = msg;
   const seen = new Set();
@@ -9,110 +32,56 @@ function stripOuterWrappers(msg) {
   while (current && typeof current === "object" && !seen.has(current)) {
     seen.add(current);
 
-    if (current.ephemeralMessage?.message) {
-      current = current.ephemeralMessage.message;
-      continue;
-    }
-    if (current.viewOnceMessage?.message) {
-      current = current.viewOnceMessage.message;
-      continue;
-    }
-    if (current.viewOnceMessageV2?.message) {
-      current = current.viewOnceMessageV2.message;
-      continue;
-    }
-    if (current.viewOnceMessageV2Extension?.message) {
-      current = current.viewOnceMessageV2Extension.message;
-      continue;
-    }
-    if (current.documentWithCaptionMessage?.message) {
-      current = current.documentWithCaptionMessage.message;
-      continue;
-    }
-    if (current.editedMessage?.message) {
-      current = current.editedMessage.message;
-      continue;
-    }
-    if (current.associatedChildMessage?.message) {
-      current = current.associatedChildMessage.message;
-      continue;
+    for (const k of [
+      "ephemeralMessage",
+      "viewOnceMessage",
+      "viewOnceMessageV2",
+      "viewOnceMessageV2Extension",
+      "documentWithCaptionMessage",
+      "editedMessage",
+      "associatedChildMessage",
+    ]) {
+      if (current[k]?.message) {
+        current = current[k].message;
+        break;
+      }
     }
     break;
   }
-
   return current;
 }
 
-function hasViewOnceWrapper(msg) {
-  if (!msg || typeof msg !== "object") return false;
-  if (
-    msg.viewOnceMessage ||
-    msg.viewOnceMessageV2 ||
-    msg.viewOnceMessageV2Extension
-  ) {
-    return true;
-  }
-  const nested =
-    msg.ephemeralMessage?.message ||
-    msg.editedMessage?.message ||
-    msg.associatedChildMessage?.message;
-  return nested ? hasViewOnceWrapper(nested) : false;
-}
+function unwrapViewOnce(quoted) {
+  if (!quoted || typeof quoted !== "object") return null;
 
-function extractMediaFromObject(obj, forceViewOnce = false) {
-  if (!obj || typeof obj !== "object") return null;
+  const queue = [quoted, stripOuterWrappers(quoted)];
+  const visited = new Set();
 
-  const candidates = [
+  const mediaMap = [
     { key: "imageMessage", type: "image", mediaType: "image" },
     { key: "videoMessage", type: "video", mediaType: "video" },
     { key: "audioMessage", type: "audio", mediaType: "audio" },
     { key: "documentMessage", type: "document", mediaType: "document" },
   ];
 
-  for (const item of candidates) {
-    const media = obj[item.key];
-    if (media && (forceViewOnce || Boolean(media.viewOnce))) {
-      return {
-        type: item.type,
-        mediaType: item.mediaType,
-        message: media,
-      };
-    }
-  }
-
-  return null;
-}
-
-function unwrapViewOnce(quoted) {
-  if (!quoted || typeof quoted !== "object") return null;
-
-  const wrapped = hasViewOnceWrapper(quoted);
-  const inner = stripOuterWrappers(quoted);
-
-  // 1) Check direct / unwrapped view-once media
-  const direct = extractMediaFromObject(inner, wrapped);
-  if (direct) return direct;
-
-  // 2) Fallback: check original quoted object
-  const original = extractMediaFromObject(quoted, wrapped);
-  if (original) return original;
-
-  // 3) Deep scan fallback for unusual Baileys structures
-  const queue = [quoted, inner];
-  const visited = new Set();
-
   while (queue.length > 0) {
     const node = queue.shift();
     if (!node || typeof node !== "object" || visited.has(node)) continue;
     visited.add(node);
 
-    const found = extractMediaFromObject(node, false);
-    if (found) return found;
+    for (const item of mediaMap) {
+      const media = node[item.key];
+      if (media && hasValidMediaKey(media)) {
+        return {
+          type: item.type,
+          mediaType: item.mediaType,
+          message: normalizeMediaKey(media),
+        };
+      }
+    }
 
     for (const val of Object.values(node)) {
-      if (val && typeof val === "object") {
-        queue.push(val);
-      }
+      if (val && typeof val === "object") queue.push(val);
     }
   }
 
@@ -121,41 +90,20 @@ function unwrapViewOnce(quoted) {
 
 function findContextInfo(msg) {
   const message = msg?.message || {};
-  const candidates = [
-    message?.extendedTextMessage?.contextInfo,
-    message?.imageMessage?.contextInfo,
-    message?.videoMessage?.contextInfo,
-    message?.audioMessage?.contextInfo,
-    message?.documentMessage?.contextInfo,
-    message?.buttonsResponseMessage?.contextInfo,
-    message?.templateButtonReplyMessage?.contextInfo,
-    message?.interactiveResponseMessage?.contextInfo,
-    message?.ephemeralMessage?.message?.extendedTextMessage?.contextInfo,
-    message?.viewOnceMessage?.message?.extendedTextMessage?.contextInfo,
-    message?.viewOnceMessageV2?.message?.extendedTextMessage?.contextInfo,
-  ];
-
-  for (const ctxInfo of candidates) {
-    if (ctxInfo?.quotedMessage) return ctxInfo;
-  }
-
-  // Deep scan for any contextInfo with quotedMessage
   const queue = [message];
   const visited = new Set();
+
   while (queue.length > 0) {
     const node = queue.shift();
     if (!node || typeof node !== "object" || visited.has(node)) continue;
     visited.add(node);
 
-    if (node.contextInfo?.quotedMessage) {
-      return node.contextInfo;
-    }
+    if (node.contextInfo?.quotedMessage) return node.contextInfo;
 
     for (const val of Object.values(node)) {
       if (val && typeof val === "object") queue.push(val);
     }
   }
-
   return null;
 }
 
@@ -169,10 +117,7 @@ async function streamToBuffer(stream) {
 
 function buildCaption(originalCaption, label) {
   const clean = (originalCaption || "").trim();
-  if (!clean) {
-    return `${label}\n${BOT_SIGNATURE}`;
-  }
-  return `${clean}\n\n${BOT_SIGNATURE}`;
+  return clean ? `${clean}\n\n${BOT_SIGNATURE}` : `${label}\n${BOT_SIGNATURE}`;
 }
 
 module.exports = {
@@ -186,14 +131,24 @@ module.exports = {
     if (!jid) return;
 
     const contextInfo = findContextInfo(msg);
-    const quoted = contextInfo?.quotedMessage || ctx?.quotedMessage;
+    let quoted = contextInfo?.quotedMessage || ctx?.quotedMessage;
+
+    // Fallback: try fetching full quoted message from store if available
+    if (
+      contextInfo?.stanzaId &&
+      ctx?.store?.loadMessage
+    ) {
+      try {
+        const remote = contextInfo.remoteJid || jid;
+        const loaded = await ctx.store.loadMessage(remote, contextInfo.stanzaId);
+        if (loaded?.message) quoted = loaded.message;
+      } catch (_) {}
+    }
 
     if (!quoted) {
       return sock.sendMessage(
         jid,
-        {
-          text: "Please reply to a View-Once image, video, voice note, or document with .vv.",
-        },
+        { text: "Please reply to a View-Once message with .vv." },
         { quoted: msg }
       );
     }
@@ -204,7 +159,7 @@ module.exports = {
       return sock.sendMessage(
         jid,
         {
-          text: "This does not look like a View-Once media message. Reply directly to a View-Once message.",
+          text: "View-Once media has no mediaKey (not cached in bot store or already expired).",
         },
         { quoted: msg }
       );
@@ -217,7 +172,7 @@ module.exports = {
       );
       const buffer = await streamToBuffer(stream);
 
-      if (!buffer || buffer.length === 0) {
+      if (!buffer.length) {
         return sock.sendMessage(
           jid,
           { text: "Downloaded media buffer is empty. Try again." },
@@ -258,7 +213,6 @@ module.exports = {
           },
           { quoted: msg }
         );
-
         return sock.sendMessage(
           jid,
           { text: `🔓 View-Once Voice Note\n${BOT_SIGNATURE}` },
