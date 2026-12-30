@@ -1,34 +1,5 @@
-
 const modeStore = require("../lib/modeStore");
 const permissions = require("../lib/permissions");
-
-function normalizeDigits(jid = "") {
-  return String(jid || "")
-    .split("@")[0]
-    .split(":")[0]
-    .replace(/\D+/g, "");
-}
-
-function fallbackIsOwner(senderJid, config, sock) {
-  const sender = normalizeDigits(senderJid);
-  if (!sender) return false;
-
-  const raw = [
-    config?.ownerNumber,
-    config?.ownerNumbers,
-    config?.owner,
-    process.env.OWNER_NUMBER,
-    process.env.OWNER_NUMBERS,
-    process.env.BOT_OWNER
-  ].filter(Boolean).join(",");
-
-  const owners = raw
-    .split(/[,\s]+/)
-    .map(normalizeDigits)
-    .filter(Boolean);
-
-  return owners.includes(sender);
-}
 
 module.exports = {
   name: "mode",
@@ -36,7 +7,7 @@ module.exports = {
   category: "owner",
   ownerOnly: true,
   usage: ".mode <public|private>",
-  description: "Switch SHAHZAD MD public/private mode",
+  description: "Switch this WhatsApp session between public and private mode",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
@@ -48,47 +19,35 @@ module.exports = {
       msg?.key?.participant ||
       (msg?.key?.fromMe ? sock?.user?.id : "");
 
-    let isOwner = false;
+    const isSessionOwner =
+      Boolean(msg?.key?.fromMe) ||
+      permissions.isOwner(senderJid, sock);
 
-    try {
-      if (typeof permissions.isOwner === "function") {
-        isOwner = await permissions.isOwner(
-          senderJid,
-          ctx.config,
-          sock
-        );
-      } else {
-        isOwner = fallbackIsOwner(
-          senderJid,
-          ctx.config,
-          sock
-        );
-      }
-    } catch (error) {
-      console.error("[MODE OWNER CHECK ERROR]", error);
+    if (!isSessionOwner) {
+      await sock.sendMessage(
+        jid,
+        {
+          text: "Only the owner of this connected WhatsApp account can change its mode."
+        },
+        { quoted: msg }
+      ).catch(() => {});
+      return;
     }
 
-    if (!isOwner) return;
-
-    const invoked = String(
-      ctx.commandName || "mode"
-    ).toLowerCase();
+    const sessionId = ctx.sessionId || "default";
+    const invoked = String(ctx.commandName || "mode").toLowerCase();
 
     const args = Array.isArray(ctx.args)
       ? ctx.args
       : String(ctx.argsText || "").trim().split(/\s+/);
 
-    const arg = String(args[0] || "")
-      .trim()
-      .toLowerCase();
+    const arg = String(args[0] || "").trim().toLowerCase();
 
     const next =
       arg ||
-      (["public", "private"].includes(invoked)
-        ? invoked
-        : "");
+      (["public", "private"].includes(invoked) ? invoked : "");
 
-    const current = modeStore.getMode();
+    const current = modeStore.getMode(sessionId);
 
     if (!["public", "private"].includes(next)) {
       await sock.sendMessage(
@@ -96,7 +55,7 @@ module.exports = {
         {
           text:
             "*SHAHZAD MD MODE*\n" +
-            `Current Mode: *${String(current).toUpperCase()}*\n\n` +
+            `Current Mode: *${current.toUpperCase()}*\n\n` +
             "Use:\n" +
             ".mode public\n" +
             ".mode private"
@@ -107,7 +66,11 @@ module.exports = {
     }
 
     try {
-      const saved = await modeStore.setMode(next, senderJid);
+      const saved = modeStore.setMode(
+        next,
+        senderJid,
+        sessionId
+      );
 
       if (ctx.runtime) {
         ctx.runtime.mode = saved;
@@ -117,8 +80,8 @@ module.exports = {
         jid,
         {
           text: saved === "private"
-            ? "SHAHZAD MD is now in PRIVATE MODE. Only the owner can use bot commands."
-            : "SHAHZAD MD is now in PUBLIC MODE. Everyone can use bot commands."
+            ? "This WhatsApp account is now in PRIVATE MODE. Only this account owner can use bot commands."
+            : "This WhatsApp account is now in PUBLIC MODE. Everyone can use bot commands."
         },
         { quoted: msg }
       );
@@ -127,7 +90,9 @@ module.exports = {
 
       await sock.sendMessage(
         jid,
-        { text: "Unable to save bot mode. Please try again." },
+        {
+          text: "Unable to save this account's mode. Please try again."
+        },
         { quoted: msg }
       );
     }
