@@ -1,18 +1,44 @@
-
 const sleep = ms =>
   new Promise(resolve => setTimeout(resolve, ms));
 
-function normalizeJid(jid = "") {
-  return String(jid || "")
-    .split(":")[0]
-    .split("@")[0]
-    .replace(/\D/g, "");
+function normalizeAddress(value = "") {
+  const jid = String(value || "").trim();
+
+  if (!jid) return "";
+
+  const [user, server] = jid.split("@");
+
+  if (!user || !server) return jid;
+
+  return `${user.split(":")[0]}@${server}`;
 }
 
-function sameUser(a = "", b = "") {
-  const first = normalizeJid(a);
-  const second = normalizeJid(b);
+function normalizePhone(value = "") {
+  const jid = String(value || "").trim();
+
+  if (!jid) return "";
+
+  const user = jid.split("@")[0].split(":")[0];
+
+  return user.replace(/\D/g, "");
+}
+
+function sameAddress(a = "", b = "") {
+  const first = normalizeAddress(a);
+  const second = normalizeAddress(b);
+
   return Boolean(first && second && first === second);
+}
+
+function samePhone(a = "", b = "") {
+  const first = normalizePhone(a);
+  const second = normalizePhone(b);
+
+  return Boolean(
+    first &&
+    second &&
+    first === second
+  );
 }
 
 function isAdmin(participant) {
@@ -24,6 +50,7 @@ function isAdmin(participant) {
 
 function getContextInfo(msg) {
   const message = msg?.message || {};
+
   const types = [
     "extendedTextMessage",
     "imageMessage",
@@ -34,6 +61,7 @@ function getContextInfo(msg) {
 
   for (const type of types) {
     const info = message[type]?.contextInfo;
+
     if (info) return info;
   }
 
@@ -41,16 +69,78 @@ function getContextInfo(msg) {
 }
 
 function extractTarget(msg, ctx = {}) {
+  const info = getContextInfo(msg);
+
   const mentioned =
     ctx.mentionedJid ||
-    getContextInfo(msg).mentionedJid ||
+    info.mentionedJid ||
     [];
 
   if (Array.isArray(mentioned) && mentioned.length) {
     return mentioned[0];
   }
 
-  return getContextInfo(msg).participant || null;
+  return (
+    info.participant ||
+    info.participantAlt ||
+    null
+  );
+}
+
+function getSenderAliases(msg, ctx = {}) {
+  const key = msg?.key || {};
+
+  return [
+    ctx.senderJid,
+    ctx.senderAltJid,
+    key.participant,
+    key.participantAlt
+  ].filter(Boolean);
+}
+
+function participantMatches(participant, aliases) {
+  if (!participant || !Array.isArray(aliases)) {
+    return false;
+  }
+
+  const participantIds = [
+    participant.id,
+    participant.lid
+  ].filter(Boolean);
+
+  // Exact JID/LID matching
+  for (const participantId of participantIds) {
+    if (
+      aliases.some(alias =>
+        sameAddress(alias, participantId)
+      )
+    ) {
+      return true;
+    }
+  }
+
+  // Phone matching only against known phone-number fields.
+  const knownPhoneFields = [
+    participant.phoneNumber
+  ].filter(Boolean);
+
+  for (const phone of knownPhoneFields) {
+    if (
+      aliases.some(alias =>
+        samePhone(alias, phone)
+      )
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function findParticipant(participants, aliases) {
+  return participants.find(participant =>
+    participantMatches(participant, aliases)
+  ) || null;
 }
 
 module.exports = {
@@ -81,7 +171,11 @@ module.exports = {
     if (!jid) return;
 
     const send = async text =>
-      sock.sendMessage(jid, { text }, { quoted: msg });
+      sock.sendMessage(
+        jid,
+        { text },
+        { quoted: msg }
+      );
 
     const sendMentions = async (text, mentions) =>
       sock.sendMessage(
@@ -91,12 +185,16 @@ module.exports = {
       );
 
     if (!jid.endsWith("@g.us")) {
-      return send("This command works only in WhatsApp groups.");
+      return send(
+        "This command works only in WhatsApp groups."
+      );
     }
 
     const cmd = String(
       ctx.commandName || ctx.command || "k"
-    ).toLowerCase().replace(/^\./, "");
+    )
+      .toLowerCase()
+      .replace(/^\./, "");
 
     try {
       const meta = await sock.groupMetadata(jid);
@@ -105,22 +203,21 @@ module.exports = {
         ? meta.participants
         : [];
 
-      const botIds = [
+      const botAliases = [
         sock.user?.id,
         sock.user?.lid
       ].filter(Boolean);
 
-      const sender =
-        ctx.senderJid ||
-        msg?.key?.participant ||
-        "";
+      const senderAliases = getSenderAliases(msg, ctx);
 
-      const botParticipant = participants.find(p =>
-        botIds.some(id => sameUser(p.id, id))
+      const botParticipant = findParticipant(
+        participants,
+        botAliases
       );
 
-      const senderParticipant = participants.find(p =>
-        sameUser(p.id, sender)
+      const senderParticipant = findParticipant(
+        participants,
+        senderAliases
       );
 
       const botIsAdmin = isAdmin(botParticipant);
@@ -128,95 +225,28 @@ module.exports = {
 
       const groupOwner = meta.owner || meta.subjectOwner || "";
 
-      // KICK ALL
+      // KICK ALL - DISABLED
       if (cmd === "kickall") {
-        if (!senderIsAdmin) {
-          return send("Only group admins can use Kick All.");
-        }
-
-        if (!botIsAdmin) {
-          return send("Please make SHAHZAD MD a group admin first.");
-        }
-
-        const targets = participants.filter(p =>
-          p?.id &&
-          !isAdmin(p) &&
-          !sameUser(p.id, groupOwner) &&
-          !botIds.some(id => sameUser(p.id, id))
-        );
-
-        if (!targets.length) {
-          return send("No removable members were found.");
-        }
-
-        const confirmation = String(ctx.argsText || "")
-          .trim()
-          .toLowerCase();
-
-        if (confirmation !== "confirm") {
-          return send(
-            "SHAHZAD MD KICK ALL\n\n" +
-            `Group: ${meta.subject || "Group"}\n` +
-            `Removable members: ${targets.length}\n\n` +
-            "This action will remove all eligible non-admin members.\n" +
-            "Group admins, the group owner and the bot are excluded.\n\n" +
-            "To confirm, send:\n" +
-            "`.kickall confirm`"
-          );
-        }
-
-        await send(
-          `Kick All started.\nEligible members: ${targets.length}\nPlease wait...`
-        );
-
-        let removed = 0;
-        let failed = 0;
-        const chunkSize = 5;
-
-        for (let i = 0; i < targets.length; i += chunkSize) {
-          const chunk = targets
-            .slice(i, i + chunkSize)
-            .map(p => p.id);
-
-          try {
-            await sock.groupParticipantsUpdate(
-              jid,
-              chunk,
-              "remove"
-            );
-
-            removed += chunk.length;
-          } catch (error) {
-            failed += chunk.length;
-            console.error(
-              "[KICK ALL BATCH ERROR]",
-              error?.message || error
-            );
-          }
-
-          if (i + chunkSize < targets.length) {
-            await sleep(1200);
-          }
-        }
-
         return send(
-          "KICK ALL FINISHED\n\n" +
-          `Successfully processed: ${removed}\n` +
-          `Failed batches: ${failed}\n\n` +
-          "Admins and protected members were not targeted."
+          "Bulk member removal is disabled.\n\n" +
+          "Use `.kick @user` to moderate one member at a time."
         );
       }
 
       // TAG ALL
-      if ([
-        "tagall",
-        "tagallnum",
-        "taglines",
-        "listall",
-        "mentionall"
-      ].includes(cmd)) {
+      if (
+        [
+          "tagall",
+          "tagallnum",
+          "taglines",
+          "listall",
+          "mentionall"
+        ].includes(cmd)
+      ) {
         if (!senderIsAdmin) {
-          return send("Only group admins can use Tag All.");
+          return send(
+            "Only group admins can use Tag All."
+          );
         }
 
         const members = participants
@@ -230,12 +260,19 @@ module.exports = {
         const note = String(ctx.argsText || "").trim();
         const chunkSize = 40;
 
-        for (let i = 0; i < members.length; i += chunkSize) {
-          const chunk = members.slice(i, i + chunkSize);
+        for (
+          let i = 0;
+          i < members.length;
+          i += chunkSize
+        ) {
+          const chunk = members.slice(
+            i,
+            i + chunkSize
+          );
 
           const lines = chunk.map(
             (user, index) =>
-              `${i + index + 1}. @${normalizeJid(user)}`
+              `${i + index + 1}. @${normalizePhone(user)}`
           );
 
           const header = i === 0
@@ -260,7 +297,10 @@ module.exports = {
       }
 
       // ADMIN LIST
-      if (cmd === "admins" || cmd === "tagadmins") {
+      if (
+        cmd === "admins" ||
+        cmd === "tagadmins"
+      ) {
         const admins = participants.filter(isAdmin);
 
         if (!admins.length) {
@@ -269,13 +309,23 @@ module.exports = {
 
         const chunkSize = 40;
 
-        for (let i = 0; i < admins.length; i += chunkSize) {
-          const chunk = admins.slice(i, i + chunkSize);
-          const mentions = chunk.map(p => p.id);
+        for (
+          let i = 0;
+          i < admins.length;
+          i += chunkSize
+        ) {
+          const chunk = admins.slice(
+            i,
+            i + chunkSize
+          );
+
+          const mentions = chunk
+            .map(p => p.id)
+            .filter(Boolean);
 
           const lines = chunk.map(
             (p, index) =>
-              `${i + index + 1}. @${normalizeJid(p.id)}`
+              `${i + index + 1}. @${normalizePhone(p.id)}`
           );
 
           await sendMentions(
@@ -306,11 +356,15 @@ module.exports = {
       }
 
       if (!senderIsAdmin) {
-        return send("Only group admins can remove members.");
+        return send(
+          "Only group admins can remove members."
+        );
       }
 
       if (!botIsAdmin) {
-        return send("Please make SHAHZAD MD a group admin first.");
+        return send(
+          "Please make SHAHZAD MD a group admin first."
+        );
       }
 
       const target = extractTarget(msg, ctx);
@@ -322,20 +376,27 @@ module.exports = {
         );
       }
 
-      if (botIds.some(id => sameUser(target, id))) {
+      if (
+        botAliases.some(id =>
+          sameAddress(id, target)
+        )
+      ) {
         return send("The bot cannot remove itself.");
       }
 
-      if (sameUser(target, groupOwner)) {
+      if (sameAddress(target, groupOwner)) {
         return send("The group owner cannot be removed.");
       }
 
-      const targetParticipant = participants.find(p =>
-        sameUser(p.id, target)
+      const targetParticipant = findParticipant(
+        participants,
+        [target]
       );
 
       if (!targetParticipant) {
-        return send("This member is not in the group.");
+        return send(
+          "This member is not in the group."
+        );
       }
 
       if (isAdmin(targetParticipant)) {
@@ -345,9 +406,15 @@ module.exports = {
         );
       }
 
+      if (!targetParticipant.id) {
+        return send(
+          "Could not identify this member's group ID."
+        );
+      }
+
       if (cmd === "kickwarn") {
         await sendMentions(
-          `Warning: @${normalizeJid(targetParticipant.id)} has received a group warning.`,
+          `Warning: @${normalizePhone(targetParticipant.id)} has received a group warning.`,
           [targetParticipant.id]
         );
 
@@ -362,13 +429,16 @@ module.exports = {
 
       if (cmd !== "ghostkick") {
         await sendMentions(
-          `@${normalizeJid(targetParticipant.id)} was removed from the group.`,
+          `@${normalizePhone(targetParticipant.id)} was removed from the group.`,
           [targetParticipant.id]
         );
       }
 
     } catch (error) {
-      console.error("[GROUP KICK TAG SUITE ERROR]", error);
+      console.error(
+        "[GROUP KICK TAG SUITE ERROR]",
+        error
+      );
 
       await send(
         "Group command failed. Check bot permissions and group connection."
