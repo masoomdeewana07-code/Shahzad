@@ -12,6 +12,17 @@ const {
 
 const { startHttpServer } = require("./server");
 
+const DEFAULT_CHANNEL_URL =
+  "https://whatsapp.com/channel/0029Vb9kgmeId7nQ2BCcte22";
+
+const DEFAULT_CHANNEL_JID =
+  "120363412390960714@newsletter";
+
+const DEFAULT_CHANNEL_NAME = "SHAHZAD ZAKHMI";
+
+const DEFAULT_DP_URL =
+  "https://raw.githubusercontent.com/s21408590-spec/Zakhmi-MD/refs/heads/main/design_02_panel_2.png";
+
 function safeRequire(relPath) {
   try {
     return require(relPath);
@@ -23,7 +34,11 @@ function safeRequire(relPath) {
       return null;
     }
 
-    console.error(`[REQUIRE ERROR] ${relPath}:`, err?.message || err);
+    console.error(
+      `[REQUIRE ERROR] ${relPath}:`,
+      err?.message || err
+    );
+
     throw err;
   }
 }
@@ -33,23 +48,237 @@ const messageHandlerMod =
   safeRequire("./handler") ||
   safeRequire("./lib/commandHandler");
 
+function getChannelUrl() {
+  return (
+    process.env.CHANNEL_URL ||
+    config.channelUrl ||
+    DEFAULT_CHANNEL_URL
+  );
+}
+
+function getChannelJid() {
+  return (
+    process.env.CHANNEL_JID ||
+    config.channelJid ||
+    DEFAULT_CHANNEL_JID
+  );
+}
+
+function getChannelName() {
+  return (
+    process.env.CHANNEL_NAME ||
+    config.channelName ||
+    DEFAULT_CHANNEL_NAME
+  );
+}
+
+function getMenuDpUrl() {
+  return (
+    process.env.MENU_DP_URL ||
+    process.env.MENU_IMAGE_URL ||
+    config.menuImageUrl ||
+    DEFAULT_DP_URL
+  );
+}
+
+/*
+ * WhatsApp Newsletter attribution metadata.
+ *
+ * CHANNEL_POST_ID should ideally be the ID of an existing
+ * post in your own WhatsApp channel.
+ *
+ * The default value 1 follows the public Baileys examples.
+ */
+function getNewsletterContextInfo() {
+  const configuredPostId = Number(
+    process.env.CHANNEL_POST_ID ||
+    config.channelPostId ||
+    1
+  );
+
+  const serverMessageId =
+    Number.isSafeInteger(configuredPostId) &&
+    configuredPostId > 0
+      ? configuredPostId
+      : 1;
+
+  return {
+    forwardingScore: 3,
+    isForwarded: true,
+
+    forwardedNewsletterMessageInfo: {
+      newsletterJid: getChannelJid(),
+      serverMessageId,
+      newsletterName: getChannelName()
+    }
+  };
+}
+
+function getLocalMenuImage() {
+  const candidates = [
+    path.resolve(__dirname, "design_02_panel_2.png"),
+    path.resolve(__dirname, "assets", "design_02_panel_2.png"),
+    path.resolve(__dirname, "assets", "images", "design_02_panel_2.png"),
+    path.resolve(__dirname, "web", "public", "design_02_panel_2.png")
+  ];
+
+  for (const file of candidates) {
+    try {
+      if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+        return fs.readFileSync(file);
+      }
+    } catch (error) {
+      console.warn(
+        "[DP READ ERROR]",
+        error?.message || error
+      );
+    }
+  }
+
+  return null;
+}
+
+async function sendActiveNotice(sock, sessionId) {
+  const rawSelfJid = String(
+    sock?.user?.id ||
+    sock?.user?.jid ||
+    ""
+  ).trim();
+
+  const [rawLocalPart = "", rawDomain = ""] =
+    rawSelfJid.split("@");
+
+  const selfNumber = rawLocalPart
+    .split(":")[0]
+    .replace(/\D/g, "");
+
+  const selfJid = rawDomain
+    ? `${selfNumber}@${rawDomain}`
+    : selfNumber
+      ? `${selfNumber}@s.whatsapp.net`
+      : "";
+
+  if (!selfJid) {
+    console.warn(
+      `[BOT] Could not resolve self JID for ACTIVE notice: ${sessionId}`
+    );
+    return false;
+  }
+
+  const activeMessage = [
+    "╭━━〔 SHAHZAD MD 〕━━╮",
+    "",
+    "✅ WhatsApp account connected successfully.",
+    "🟢 Status: ACTIVE",
+    "",
+    "Your SHAHZAD MD session is now online.",
+    "Send .menu to view available commands.",
+    "",
+    "👑 Owner: SHAHZAD ZAKHMI",
+    `📢 Official Channel: ${getChannelUrl()}`,
+    "",
+    "╰━━━━━━━━━━━━━━━━━━╯"
+  ].join("\n");
+
+  const newsletterContext = getNewsletterContextInfo();
+  const localImage = getLocalMenuImage();
+  const dpUrl = getMenuDpUrl();
+
+  let sent = false;
+
+  try {
+    const imageContent = localImage
+      ? localImage
+      : dpUrl
+        ? { url: dpUrl }
+        : null;
+
+    if (imageContent) {
+      await sock.sendMessage(selfJid, {
+        image: imageContent,
+        mimetype: "image/png",
+        caption: activeMessage,
+        contextInfo: newsletterContext
+      });
+
+      sent = true;
+    }
+  } catch (imageError) {
+    console.error(
+      "[ACTIVE DP ERROR]",
+      imageError?.message || imageError
+    );
+  }
+
+  if (!sent) {
+    try {
+      await sock.sendMessage(selfJid, {
+        text: activeMessage,
+        contextInfo: newsletterContext
+      });
+
+      sent = true;
+    } catch (textError) {
+      console.error(
+        "[ACTIVE NOTICE ERROR]",
+        textError?.message || textError
+      );
+    }
+  }
+
+  if (!sent) return false;
+
+  /*
+   * Send the channel URL as a separate plain-text message.
+   * This keeps the URL clickable even if the image caption
+   * does not create a working link preview on a device.
+   */
+  try {
+    await sock.sendMessage(selfJid, {
+      text: [
+        "📢 FOLLOW OUR OFFICIAL WHATSAPP CHANNEL",
+        getChannelUrl()
+      ].join("\n")
+    });
+  } catch (linkError) {
+    console.error(
+      "[ACTIVE CHANNEL LINK ERROR]",
+      linkError?.message || linkError
+    );
+  }
+
+  console.log(
+    `[BOT] ACTIVE notice sent to connected account: ${sessionId}`
+  );
+
+  return true;
+}
+
 function loadCommandsFallback(commandsDir) {
   const map = new Map();
 
   if (!fs.existsSync(commandsDir)) {
-    console.error("[LOADER] Commands folder not found:", commandsDir);
+    console.error(
+      "[LOADER] Commands folder not found:",
+      commandsDir
+    );
+
     return map;
   }
 
   const walk = (dir) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of fs.readdirSync(dir, {
+      withFileTypes: true
+    })) {
       const full = path.join(dir, entry.name);
 
       if (entry.isDirectory()) {
         if (
           entry.name === "node_modules" ||
           entry.name.startsWith(".")
-        ) continue;
+        ) {
+          continue;
+        }
 
         walk(full);
         continue;
@@ -59,7 +288,9 @@ function loadCommandsFallback(commandsDir) {
         !entry.isFile() ||
         !entry.name.endsWith(".js") ||
         entry.name.startsWith("_")
-      ) continue;
+      ) {
+        continue;
+      }
 
       try {
         const resolved = require.resolve(full);
@@ -68,20 +299,33 @@ function loadCommandsFallback(commandsDir) {
         const mod = require(full);
         const cmd = mod?.default || mod;
 
-        if (!cmd?.name || typeof cmd.execute !== "function") {
+        if (
+          !cmd?.name ||
+          typeof cmd.execute !== "function"
+        ) {
           continue;
         }
 
-        const key = String(cmd.name).trim().toLowerCase();
+        const key = String(cmd.name)
+          .trim()
+          .toLowerCase();
 
         if (!map.has(key)) {
           map.set(key, cmd);
         } else {
-          console.warn(`[LOADER] Duplicate command skipped: ${key}`);
+          console.warn(
+            `[LOADER] Duplicate command skipped: ${key}`
+          );
         }
 
-        for (const alias of Array.isArray(cmd.aliases) ? cmd.aliases : []) {
-          const aliasKey = String(alias || "").trim().toLowerCase();
+        for (
+          const alias of Array.isArray(cmd.aliases)
+            ? cmd.aliases
+            : []
+        ) {
+          const aliasKey = String(alias || "")
+            .trim()
+            .toLowerCase();
 
           if (!aliasKey) continue;
 
@@ -103,7 +347,10 @@ function loadCommandsFallback(commandsDir) {
   };
 
   walk(commandsDir);
-  console.log(`[LOADER] Fallback registry entries: ${map.size}`);
+
+  console.log(
+    `[LOADER] Fallback registry entries: ${map.size}`
+  );
 
   return map;
 }
@@ -122,7 +369,9 @@ function resolveCommandLoader() {
     if (!mod) continue;
 
     if (typeof mod.loadCommands === "function") {
-      console.log(`[LOADER] Using loadCommands from ${rel}`);
+      console.log(
+        `[LOADER] Using loadCommands from ${rel}`
+      );
 
       return {
         source: rel,
@@ -131,7 +380,9 @@ function resolveCommandLoader() {
     }
 
     if (typeof mod === "function") {
-      console.log(`[LOADER] Using command loader ${rel}`);
+      console.log(
+        `[LOADER] Using command loader ${rel}`
+      );
 
       return {
         source: rel,
@@ -139,8 +390,12 @@ function resolveCommandLoader() {
       };
     }
 
-    if (typeof mod.createCommandRegistry === "function") {
-      console.log(`[LOADER] Using registry factory ${rel}`);
+    if (
+      typeof mod.createCommandRegistry === "function"
+    ) {
+      console.log(
+        `[LOADER] Using registry factory ${rel}`
+      );
 
       return {
         source: rel,
@@ -149,7 +404,9 @@ function resolveCommandLoader() {
     }
   }
 
-  console.warn("[LOADER] Using fallback command loader");
+  console.warn(
+    "[LOADER] Using fallback command loader"
+  );
 
   return {
     source: "fallback",
@@ -162,11 +419,20 @@ function getCommandCount(registry) {
     return registry.size;
   }
 
-  const primaryCount = Number(registry?.primaryCount) || 0;
-  const mapSize = Number(registry?.commands?.size) || 0;
-  const directSize = Number(registry?.size) || 0;
+  const primaryCount =
+    Number(registry?.primaryCount) || 0;
 
-  return Math.max(primaryCount, mapSize, directSize);
+  const mapSize =
+    Number(registry?.commands?.size) || 0;
+
+  const directSize =
+    Number(registry?.size) || 0;
+
+  return Math.max(
+    primaryCount,
+    mapSize,
+    directSize
+  );
 }
 
 async function dispatchIncomingMessage(
@@ -176,7 +442,9 @@ async function dispatchIncomingMessage(
   runtimeCtx,
   cfg
 ) {
-  if (typeof messageHandlerMod?.handleMessage === "function") {
+  if (
+    typeof messageHandlerMod?.handleMessage === "function"
+  ) {
     return messageHandlerMod.handleMessage(
       sock,
       msg,
@@ -186,37 +454,55 @@ async function dispatchIncomingMessage(
     );
   }
 
-  if (typeof messageHandlerMod?.executeMessage === "function") {
-    return messageHandlerMod.executeMessage(sock, msg, {
-      ...runtimeCtx,
-      commands,
-      registry: commands,
-      config: cfg
-    });
+  if (
+    typeof messageHandlerMod?.executeMessage === "function"
+  ) {
+    return messageHandlerMod.executeMessage(
+      sock,
+      msg,
+      {
+        ...runtimeCtx,
+        commands,
+        registry: commands,
+        config: cfg
+      }
+    );
   }
 
-  console.error("[MSG ERROR] No compatible message handler found.");
+  console.error(
+    "[MSG ERROR] No compatible message handler found."
+  );
+
   return false;
 }
 
 function ensureBaseDirs(cfg = config) {
   const dirs = {
     sessionsDir:
-      cfg.sessionsDir || path.resolve(__dirname, "session"),
+      cfg.sessionsDir ||
+      path.resolve(__dirname, "session"),
 
     dataDir:
-      cfg.dataDir || path.resolve(__dirname, "database"),
+      cfg.dataDir ||
+      path.resolve(__dirname, "database"),
 
     tempDir:
-      cfg.tempDir || path.resolve(__dirname, "temp"),
+      cfg.tempDir ||
+      path.resolve(__dirname, "temp"),
 
     publicDir:
-      cfg.publicDir || path.resolve(__dirname, "web/public")
+      cfg.publicDir ||
+      path.resolve(__dirname, "web/public")
   };
 
   for (const dir of Object.values(dirs)) {
-    if (typeof dir === "string" && dir.length > 0) {
-      fs.mkdirSync(dir, { recursive: true });
+    if (
+      typeof dir === "string" &&
+      dir.length > 0
+    ) {
+      fs.mkdirSync(dir, {
+        recursive: true
+      });
     }
   }
 
@@ -225,6 +511,7 @@ function ensureBaseDirs(cfg = config) {
 
 let cachedRuntime = null;
 let bootPromise = null;
+
 const connectedNoticesSent = new Set();
 
 async function startBot(options = {}) {
@@ -242,10 +529,15 @@ async function startBot(options = {}) {
             prefix: config.prefix
           };
 
-    const commandsDir = path.resolve(__dirname, "commands");
+    const commandsDir = path.resolve(
+      __dirname,
+      "commands"
+    );
 
     if (!fs.existsSync(commandsDir)) {
-      throw new Error(`Commands directory missing: ${commandsDir}`);
+      throw new Error(
+        `Commands directory missing: ${commandsDir}`
+      );
     }
 
     const loader = resolveCommandLoader();
@@ -260,21 +552,27 @@ async function startBot(options = {}) {
         err?.stack || err
       );
 
-      console.warn("[LOADER] Trying fallback loader...");
+      console.warn(
+        "[LOADER] Trying fallback loader..."
+      );
 
       commands = loadCommandsFallback(commandsDir);
     }
 
-    const commandCount = getCommandCount(commands);
+    const commandCount =
+      getCommandCount(commands);
 
-    console.log("[LOADER] Registry information:", {
-      source: loader.source,
-      primaryCount: commands?.primaryCount,
-      mapSize: commands?.commands?.size,
-      directSize: commands?.size,
-      loadedCount: commandCount,
-      errors: commands?.errors?.length || 0
-    });
+    console.log(
+      "[LOADER] Registry information:",
+      {
+        source: loader.source,
+        primaryCount: commands?.primaryCount,
+        mapSize: commands?.commands?.size,
+        directSize: commands?.size,
+        loadedCount: commandCount,
+        errors: commands?.errors?.length || 0
+      }
+    );
 
     if (commandCount === 0) {
       console.error(
@@ -289,7 +587,8 @@ async function startBot(options = {}) {
         dataDir: dirs.dataDir,
         tempDir: dirs.tempDir,
         maxSessions: config.maxSessions,
-        pairingCodeTtlSeconds: config.pairingCodeTtlSeconds
+        pairingCodeTtlSeconds:
+          config.pairingCodeTtlSeconds
       });
 
     const runtime = {
@@ -303,59 +602,23 @@ async function startBot(options = {}) {
 
     const handlers = {
       onConnected: async (sessionId, sock) => {
-        console.log(`[BOT] Session connected: ${sessionId}`);
+        console.log(
+          `[BOT] Session connected: ${sessionId}`
+        );
 
-        // Send one ACTIVE notice to the WhatsApp account that just connected.
-        // The notice is sent to that session's own JID, never to a public chat.
         try {
-          const rawSelfJid = String(
-            sock?.user?.id ||
-            sock?.user?.jid ||
-            ""
-          ).trim();
+          const noticeKey =
+            `${sessionId}:${String(sock?.user?.id || "")}`;
 
-          const [rawLocalPart = "", rawDomain = ""] =
-            rawSelfJid.split("@");
+          if (
+            !connectedNoticesSent.has(noticeKey)
+          ) {
+            const noticeSent =
+              await sendActiveNotice(sock, sessionId);
 
-          const selfNumber = rawLocalPart
-            .split(":")[0]
-            .replace(/\D/g, "");
-
-          const selfJid = rawDomain
-            ? `${selfNumber}@${rawDomain}`
-            : selfNumber
-              ? `${selfNumber}@s.whatsapp.net`
-              : "";
-
-          const noticeKey = `${sessionId}:${selfJid}`;
-
-          if (selfJid && !connectedNoticesSent.has(noticeKey)) {
-            const activeMessage = [
-              "╭━━〔 SHAHZAD MD 〕━━╮",
-              "",
-              "✅ WhatsApp account connected successfully.",
-              "🟢 Status: ACTIVE",
-              "",
-              "Your SHAHZAD MD session is now online.",
-              "Send .menu to view available commands.",
-              "",
-              `Official Channel: ${config.channelUrl}`,
-              "",
-              "╰━━━━━━━━━━━━━━━━━━╯"
-            ].join("\n");
-
-            await sock.sendMessage(selfJid, {
-              text: activeMessage
-            });
-
-            connectedNoticesSent.add(noticeKey);
-            console.log(
-              `[BOT] Active notice sent to connected account: ${sessionId}`
-            );
-          } else if (!selfJid) {
-            console.warn(
-              `[BOT] Could not resolve self JID for active notice: ${sessionId}`
-            );
+            if (noticeSent) {
+              connectedNoticesSent.add(noticeKey);
+            }
           }
         } catch (noticeError) {
           console.error(
@@ -364,14 +627,20 @@ async function startBot(options = {}) {
           );
         }
 
-        if (sock?.ev && !sock.__shahzadGroupEventsAttached) {
+        if (
+          sock?.ev &&
+          !sock.__shahzadGroupEventsAttached
+        ) {
           sock.__shahzadGroupEventsAttached = true;
 
           sock.ev.on(
             "group-participants.update",
             async (update) => {
               try {
-                await handleGroupUpdate(sock, update);
+                await handleGroupUpdate(
+                  sock,
+                  update
+                );
               } catch (err) {
                 console.error(
                   "[GROUP UPDATE ERROR]",
@@ -384,11 +653,18 @@ async function startBot(options = {}) {
       },
 
       onLoggedOut: async (sessionId) => {
-        console.log(`[BOT] Session logged out: ${sessionId}`);
+        console.log(
+          `[BOT] Session logged out: ${sessionId}`
+        );
 
-        if (typeof sessionManager.closeSession === "function") {
+        if (
+          typeof sessionManager.closeSession === "function"
+        ) {
           try {
-            await sessionManager.closeSession(sessionId, true);
+            await sessionManager.closeSession(
+              sessionId,
+              true
+            );
           } catch (err) {
             console.error(
               "[SESSION CLOSE ERROR]",
@@ -398,7 +674,11 @@ async function startBot(options = {}) {
         }
       },
 
-      onMessages: async (sessionId, sock, payload) => {
+      onMessages: async (
+        sessionId,
+        sock,
+        payload
+      ) => {
         const list = Array.isArray(payload?.messages)
           ? payload.messages
           : [];
@@ -432,14 +712,17 @@ async function startBot(options = {}) {
       if (
         typeof sessionManager.restoreSavedSessions === "function"
       ) {
-        await sessionManager.restoreSavedSessions(handlers);
+        await sessionManager.restoreSavedSessions(
+          handlers
+        );
       }
 
       runtime.ready = true;
       runtime.lastError = null;
     } catch (err) {
       runtime.ready = false;
-      runtime.lastError = err?.message || String(err);
+      runtime.lastError =
+        err?.message || String(err);
 
       console.error(
         "[MAIN] Session restore failed:",
@@ -483,17 +766,26 @@ async function main() {
 
   await startHttpServer(stateRef);
 
-  console.log("[MAIN] Website server started.");
+  console.log(
+    "[MAIN] Website server started."
+  );
 
   try {
     const bot = await startBot();
 
     stateRef.runtime = bot.runtime;
-    stateRef.sessionManager = bot.sessionManager;
-    stateRef.handlers = bot.handlers;
-    stateRef.commandCount = getCommandCount(bot.commands);
+    stateRef.sessionManager =
+      bot.sessionManager;
 
-    console.log("[MAIN] SHAHZAD MD startup completed.");
+    stateRef.handlers = bot.handlers;
+
+    stateRef.commandCount =
+      getCommandCount(bot.commands);
+
+    console.log(
+      "[MAIN] SHAHZAD MD startup completed."
+    );
+
     console.log(
       `[MAIN] Commands loaded: ${stateRef.commandCount}`
     );
@@ -507,7 +799,9 @@ async function main() {
       err?.stack || err
     );
 
-    console.log("[MAIN] Website remains available.");
+    console.log(
+      "[MAIN] Website remains available."
+    );
   }
 }
 
