@@ -1,4 +1,3 @@
-
 function normalizeNumber(value = "") {
   return String(value)
     .split("@")[0]
@@ -13,16 +12,13 @@ function extractTargetJid(msg, ctx = {}) {
     msg?.message?.videoMessage?.contextInfo ||
     {};
 
-  // Mentioned user
   const mentioned = context.mentionedJid?.[0];
   if (mentioned) return mentioned;
 
-  // Replied user
   if (context.participant) {
     return context.participant;
   }
 
-  // Number supplied with command
   const argsText = String(
     ctx.argsText ||
     (Array.isArray(ctx.args) ? ctx.args.join(" ") : "")
@@ -34,7 +30,6 @@ function extractTargetJid(msg, ctx = {}) {
     return `${number}@s.whatsapp.net`;
   }
 
-  // Default: current chat or own profile
   if (msg?.key?.fromMe && msg?.key?.remoteJid) {
     return msg.key.remoteJid;
   }
@@ -46,7 +41,7 @@ function extractTargetJid(msg, ctx = {}) {
 
 module.exports = {
   name: "dp",
-  aliases: ["pp", "profilepic", "getdp"],
+  aliases: ["pp", "profilepic", "getdp", "photo", "img"],
   category: "tools",
   description: "Get a WhatsApp profile picture",
 
