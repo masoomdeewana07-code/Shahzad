@@ -1,4 +1,3 @@
-
 const config = require("../config");
 
 let sendVoicePayload = null;
@@ -80,13 +79,30 @@ function formatUptimeShort(sec = process.uptime()) {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ${s % 60}s`;
 }
 
-function buildSections(prefix) {
+function isCommandAvailable(registry, name) {
+  if (!registry) return true;
+  const key = String(name || "").toLowerCase();
+  if (registry.commands instanceof Map && registry.commands.has(key)) return true;
+  if (registry.aliases instanceof Map && registry.aliases.has(key)) return true;
+  if (registry.lookup instanceof Map && registry.lookup.has(key)) return true;
+  if (registry instanceof Map && registry.has(key)) return true;
+  return false;
+}
+
+function buildSections(prefix, registry) {
   const sections = [
     {
       title: "📜 MENU & INFO",
       cmds: [
         "menu", "owner", "love", "me",
         "alive", "ping", "speed", "status"
+      ]
+    },
+    {
+      title: "🔐 ACCOUNT & VOICE TOOLS",
+      cmds: [
+        "pair", "jid", "dp", "addvoice",
+        "delvoice", "listvoice", "me", "tts"
       ]
     },
     {
@@ -112,8 +128,7 @@ function buildSections(prefix) {
     {
       title: "🎵 AUDIO, VIDEO & MOVIES",
       cmds: [
-        "play", "video", "movie",
-        "lyrics", "yta", "ytv"
+        "play", "video", "movie", "yts"
       ]
     },
     {
@@ -195,7 +210,26 @@ function buildSections(prefix) {
     }
   ];
 
+  const listed = new Set(
+    sections.flatMap(section =>
+      section.cmds.map(command => String(command).toLowerCase())
+    )
+  );
   const seen = new Set();
+
+  if (registry?.commands instanceof Map) {
+    const missing = [...registry.commands.keys()]
+      .map(name => String(name).toLowerCase())
+      .filter(name => name && !listed.has(name))
+      .sort();
+
+    if (missing.length) {
+      sections.push({
+        title: "🧩 OTHER AVAILABLE COMMANDS",
+        cmds: missing
+      });
+    }
+  }
 
   return sections.map(section => ({
     title: section.title,
@@ -203,6 +237,7 @@ function buildSections(prefix) {
       .map(command => String(command).trim().toLowerCase())
       .filter(command => {
         if (!command || seen.has(command)) return false;
+        if (!isCommandAvailable(registry, command)) return false;
         seen.add(command);
         return true;
       })
@@ -242,10 +277,13 @@ module.exports = {
 
     const dpUrl =
       process.env.MENU_DP_URL ||
-      config.menuDpUrl ||
+      config.menuImageUrl ||
       DEFAULT_DP_URL;
 
-    const sections = buildSections(prefix);
+    const sections = buildSections(
+      prefix,
+      ctx.registry || ctx.commands || ctx.commandMap
+    );
 
     const totalListed = sections.reduce(
       (sum, section) => sum + section.cmds.length,
@@ -325,6 +363,33 @@ module.exports = {
         { text: menuText },
         { quoted: msg }
       );
+    }
+
+    try {
+      await sock.sendMessage(
+        jid,
+        {
+          text: "📢 Follow the official SHAHZAD MD WhatsApp channel.",
+          footer: botName,
+          templateButtons: [
+            {
+              index: 1,
+              urlButton: {
+                displayText: "OPEN OFFICIAL CHANNEL",
+                url: channelUrl
+              }
+            }
+          ]
+        },
+        { quoted: msg }
+      );
+    } catch (error) {
+      console.error("[MENU CHANNEL BUTTON ERROR]", error?.message || error);
+      await sock.sendMessage(
+        jid,
+        { text: `📢 Official Channel: ${channelUrl}` },
+        { quoted: msg }
+      ).catch(() => {});
     }
 
     if (typeof sendVoicePayload === "function") {
