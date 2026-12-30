@@ -1,38 +1,158 @@
 const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 
-function unwrapViewOnce(quoted) {
-  if (!quoted) return null;
+const BOT_SIGNATURE = "SHAHZAD ZAKHMI MD";
 
-  const inner =
-    quoted.viewOnceMessage?.message ||
-    quoted.viewOnceMessageV2?.message ||
-    quoted.viewOnceMessageV2Extension?.message ||
-    quoted;
+function stripOuterWrappers(msg) {
+  let current = msg;
+  const seen = new Set();
 
-  if (inner.imageMessage?.viewOnce) {
-    return { type: "image", mediaType: "image", message: inner.imageMessage };
-  }
-  if (inner.videoMessage?.viewOnce) {
-    return { type: "video", mediaType: "video", message: inner.videoMessage };
-  }
-  if (inner.audioMessage?.viewOnce) {
-    return { type: "audio", mediaType: "audio", message: inner.audioMessage };
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+
+    if (current.ephemeralMessage?.message) {
+      current = current.ephemeralMessage.message;
+      continue;
+    }
+    if (current.viewOnceMessage?.message) {
+      current = current.viewOnceMessage.message;
+      continue;
+    }
+    if (current.viewOnceMessageV2?.message) {
+      current = current.viewOnceMessageV2.message;
+      continue;
+    }
+    if (current.viewOnceMessageV2Extension?.message) {
+      current = current.viewOnceMessageV2Extension.message;
+      continue;
+    }
+    if (current.documentWithCaptionMessage?.message) {
+      current = current.documentWithCaptionMessage.message;
+      continue;
+    }
+    if (current.editedMessage?.message) {
+      current = current.editedMessage.message;
+      continue;
+    }
+    if (current.associatedChildMessage?.message) {
+      current = current.associatedChildMessage.message;
+      continue;
+    }
+    break;
   }
 
-  // Agar wrapper viewOnceMessage ke andar media hai (purane/naye Baileys formats)
+  return current;
+}
+
+function hasViewOnceWrapper(msg) {
+  if (!msg || typeof msg !== "object") return false;
   if (
-    quoted.viewOnceMessage ||
-    quoted.viewOnceMessageV2 ||
-    quoted.viewOnceMessageV2Extension
+    msg.viewOnceMessage ||
+    msg.viewOnceMessageV2 ||
+    msg.viewOnceMessageV2Extension
   ) {
-    if (inner.imageMessage) {
-      return { type: "image", mediaType: "image", message: inner.imageMessage };
+    return true;
+  }
+  const nested =
+    msg.ephemeralMessage?.message ||
+    msg.editedMessage?.message ||
+    msg.associatedChildMessage?.message;
+  return nested ? hasViewOnceWrapper(nested) : false;
+}
+
+function extractMediaFromObject(obj, forceViewOnce = false) {
+  if (!obj || typeof obj !== "object") return null;
+
+  const candidates = [
+    { key: "imageMessage", type: "image", mediaType: "image" },
+    { key: "videoMessage", type: "video", mediaType: "video" },
+    { key: "audioMessage", type: "audio", mediaType: "audio" },
+    { key: "documentMessage", type: "document", mediaType: "document" },
+  ];
+
+  for (const item of candidates) {
+    const media = obj[item.key];
+    if (media && (forceViewOnce || Boolean(media.viewOnce))) {
+      return {
+        type: item.type,
+        mediaType: item.mediaType,
+        message: media,
+      };
     }
-    if (inner.videoMessage) {
-      return { type: "video", mediaType: "video", message: inner.videoMessage };
+  }
+
+  return null;
+}
+
+function unwrapViewOnce(quoted) {
+  if (!quoted || typeof quoted !== "object") return null;
+
+  const wrapped = hasViewOnceWrapper(quoted);
+  const inner = stripOuterWrappers(quoted);
+
+  // 1) Check direct / unwrapped view-once media
+  const direct = extractMediaFromObject(inner, wrapped);
+  if (direct) return direct;
+
+  // 2) Fallback: check original quoted object
+  const original = extractMediaFromObject(quoted, wrapped);
+  if (original) return original;
+
+  // 3) Deep scan fallback for unusual Baileys structures
+  const queue = [quoted, inner];
+  const visited = new Set();
+
+  while (queue.length > 0) {
+    const node = queue.shift();
+    if (!node || typeof node !== "object" || visited.has(node)) continue;
+    visited.add(node);
+
+    const found = extractMediaFromObject(node, false);
+    if (found) return found;
+
+    for (const val of Object.values(node)) {
+      if (val && typeof val === "object") {
+        queue.push(val);
+      }
     }
-    if (inner.audioMessage) {
-      return { type: "audio", mediaType: "audio", message: inner.audioMessage };
+  }
+
+  return null;
+}
+
+function findContextInfo(msg) {
+  const message = msg?.message || {};
+  const candidates = [
+    message?.extendedTextMessage?.contextInfo,
+    message?.imageMessage?.contextInfo,
+    message?.videoMessage?.contextInfo,
+    message?.audioMessage?.contextInfo,
+    message?.documentMessage?.contextInfo,
+    message?.buttonsResponseMessage?.contextInfo,
+    message?.templateButtonReplyMessage?.contextInfo,
+    message?.interactiveResponseMessage?.contextInfo,
+    message?.ephemeralMessage?.message?.extendedTextMessage?.contextInfo,
+    message?.viewOnceMessage?.message?.extendedTextMessage?.contextInfo,
+    message?.viewOnceMessageV2?.message?.extendedTextMessage?.contextInfo,
+  ];
+
+  for (const ctxInfo of candidates) {
+    if (ctxInfo?.quotedMessage) return ctxInfo;
+  }
+
+  // Deep scan for any contextInfo with quotedMessage
+  const queue = [message];
+  const visited = new Set();
+  while (queue.length > 0) {
+    const node = queue.shift();
+    if (!node || typeof node !== "object" || visited.has(node)) continue;
+    visited.add(node);
+
+    if (node.contextInfo?.quotedMessage) {
+      return node.contextInfo;
+    }
+
+    for (const val of Object.values(node)) {
+      if (val && typeof val === "object") queue.push(val);
     }
   }
 
@@ -42,33 +162,38 @@ function unwrapViewOnce(quoted) {
 async function streamToBuffer(stream) {
   const chunks = [];
   for await (const chunk of stream) {
-    chunks.push(chunk);
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
+}
+
+function buildCaption(originalCaption, label) {
+  const clean = (originalCaption || "").trim();
+  if (!clean) {
+    return `${label}\n${BOT_SIGNATURE}`;
+  }
+  return `${clean}\n\n${BOT_SIGNATURE}`;
 }
 
 module.exports = {
   name: "vv",
   aliases: ["viewonce", "rvo"],
   category: "tools",
-  description: "Open replied view-once image, video, or voice note",
+  description: "Open replied view-once image, video, voice note, or document",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const contextInfo =
-      msg?.message?.extendedTextMessage?.contextInfo ||
-      msg?.message?.imageMessage?.contextInfo ||
-      msg?.message?.videoMessage?.contextInfo ||
-      msg?.message?.audioMessage?.contextInfo;
-
-    const quoted = contextInfo?.quotedMessage;
+    const contextInfo = findContextInfo(msg);
+    const quoted = contextInfo?.quotedMessage || ctx?.quotedMessage;
 
     if (!quoted) {
       return sock.sendMessage(
         jid,
-        { text: "کسی View Once تصویر، ویڈیو یا وائس پر ریپلائی کرکے `.vv` لکھیں۔" },
+        {
+          text: "Please reply to a View-Once image, video, voice note, or document with .vv.",
+        },
         { quoted: msg }
       );
     }
@@ -78,7 +203,9 @@ module.exports = {
     if (!target) {
       return sock.sendMessage(
         jid,
-        { text: "یہ View Once میڈیا نہیں لگ رہا۔ براہِ کرم View Once پیغام پر ریپلائی کریں۔" },
+        {
+          text: "This does not look like a View-Once media message. Reply directly to a View-Once message.",
+        },
         { quoted: msg }
       );
     }
@@ -90,12 +217,20 @@ module.exports = {
       );
       const buffer = await streamToBuffer(stream);
 
+      if (!buffer || buffer.length === 0) {
+        return sock.sendMessage(
+          jid,
+          { text: "Downloaded media buffer is empty. Try again." },
+          { quoted: msg }
+        );
+      }
+
       if (target.type === "image") {
         return sock.sendMessage(
           jid,
           {
             image: buffer,
-            caption: target.message.caption || "🔓 View Once Image"
+            caption: buildCaption(target.message.caption, "🔓 View-Once Image"),
           },
           { quoted: msg }
         );
@@ -106,30 +241,51 @@ module.exports = {
           jid,
           {
             video: buffer,
-            caption: target.message.caption || "🔓 View Once Video"
+            mimetype: target.message.mimetype || "video/mp4",
+            caption: buildCaption(target.message.caption, "🔓 View-Once Video"),
           },
           { quoted: msg }
         );
       }
 
       if (target.type === "audio") {
-        return sock.sendMessage(
+        await sock.sendMessage(
           jid,
           {
             audio: buffer,
             mimetype: target.message.mimetype || "audio/ogg; codecs=opus",
-            ptt: Boolean(target.message.ptt)
+            ptt: Boolean(target.message.ptt),
+          },
+          { quoted: msg }
+        );
+
+        return sock.sendMessage(
+          jid,
+          { text: `🔓 View-Once Voice Note\n${BOT_SIGNATURE}` },
+          { quoted: msg }
+        );
+      }
+
+      if (target.type === "document") {
+        return sock.sendMessage(
+          jid,
+          {
+            document: buffer,
+            fileName: target.message.fileName || "view_once_file",
+            mimetype: target.message.mimetype || "application/octet-stream",
+            caption: buildCaption(target.message.caption, "🔓 View-Once Document"),
           },
           { quoted: msg }
         );
       }
     } catch (err) {
       console.error("VV error:", err);
+      const reason = err?.message ? ` (${err.message})` : "";
       return sock.sendMessage(
         jid,
-        { text: "View Once میڈیا ڈاؤن لوڈ کرنے میں مسئلہ آیا۔" },
+        { text: `Failed to download or decrypt View-Once media${reason}.` },
         { quoted: msg }
       );
     }
-  }
+  },
 };
