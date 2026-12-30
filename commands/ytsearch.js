@@ -59,7 +59,7 @@ module.exports = {
     if (!query) {
       await sock.sendMessage(
         jid,
-        { text: "استعمال: `.yts <گانے یا ٹاپک کا نام>`" },
+        { text: "Usage: `.yts <song or topic name>`" },
         { quoted: msg }
       );
       return;
@@ -76,14 +76,14 @@ module.exports = {
     } catch (err) {
       await sock.sendMessage(
         jid,
-        { text: `⚠️ YouTube سرچ میں مسئلہ آیا: ${err.message}` },
+        { text: `YouTube search failed: ${err.message}` },
         { quoted: msg }
       );
       return;
     }
 
     if (!results.length) {
-      await sock.sendMessage(jid, { text: "کوئی نتیجہ نہیں ملا۔" }, { quoted: msg });
+      await sock.sendMessage(jid, { text: "No results were found." }, { quoted: msg });
       return;
     }
 
