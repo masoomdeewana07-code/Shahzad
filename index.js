@@ -225,6 +225,7 @@ function ensureBaseDirs(cfg = config) {
 
 let cachedRuntime = null;
 let bootPromise = null;
+const connectedNoticesSent = new Set();
 
 async function startBot(options = {}) {
   if (cachedRuntime) return cachedRuntime;
@@ -301,8 +302,67 @@ async function startBot(options = {}) {
     };
 
     const handlers = {
-      onConnected: (sessionId, sock) => {
+      onConnected: async (sessionId, sock) => {
         console.log(`[BOT] Session connected: ${sessionId}`);
+
+        // Send one ACTIVE notice to the WhatsApp account that just connected.
+        // The notice is sent to that session's own JID, never to a public chat.
+        try {
+          const rawSelfJid = String(
+            sock?.user?.id ||
+            sock?.user?.jid ||
+            ""
+          ).trim();
+
+          const [rawLocalPart = "", rawDomain = ""] =
+            rawSelfJid.split("@");
+
+          const selfNumber = rawLocalPart
+            .split(":")[0]
+            .replace(/\D/g, "");
+
+          const selfJid = rawDomain
+            ? `${selfNumber}@${rawDomain}`
+            : selfNumber
+              ? `${selfNumber}@s.whatsapp.net`
+              : "";
+
+          const noticeKey = `${sessionId}:${selfJid}`;
+
+          if (selfJid && !connectedNoticesSent.has(noticeKey)) {
+            const activeMessage = [
+              "╭━━〔 SHAHZAD MD 〕━━╮",
+              "",
+              "✅ WhatsApp account connected successfully.",
+              "🟢 Status: ACTIVE",
+              "",
+              "Your SHAHZAD MD session is now online.",
+              "Send .menu to view available commands.",
+              "",
+              `Official Channel: ${config.channelUrl}`,
+              "",
+              "╰━━━━━━━━━━━━━━━━━━╯"
+            ].join("\n");
+
+            await sock.sendMessage(selfJid, {
+              text: activeMessage
+            });
+
+            connectedNoticesSent.add(noticeKey);
+            console.log(
+              `[BOT] Active notice sent to connected account: ${sessionId}`
+            );
+          } else if (!selfJid) {
+            console.warn(
+              `[BOT] Could not resolve self JID for active notice: ${sessionId}`
+            );
+          }
+        } catch (noticeError) {
+          console.error(
+            "[BOT] Active notice send failed:",
+            noticeError?.message || noticeError
+          );
+        }
 
         if (sock?.ev && !sock.__shahzadGroupEventsAttached) {
           sock.__shahzadGroupEventsAttached = true;
