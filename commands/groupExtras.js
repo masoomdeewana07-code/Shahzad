@@ -1,4 +1,3 @@
-
 const warnings = new Map();
 
 function normalizeJid(jid = "") {
@@ -27,7 +26,7 @@ function getTarget(msg) {
 
 module.exports = {
   name: "rules",
-  aliases: ["invitelink", "warn"],
+  aliases: ["invitelink"],
   category: "group",
   description: "Group rules, invite link, and warning system",
 
@@ -50,7 +49,6 @@ module.exports = {
     };
 
     try {
-      // GROUP RULES
       if (cmd === "rules") {
         const rulesText =
           process.env.GROUP_RULES ||
@@ -70,7 +68,6 @@ module.exports = {
         return send(rulesText);
       }
 
-      // GROUP INVITE LINK
       if (cmd === "invitelink") {
         if (!isGroup) {
           return send(
@@ -99,7 +96,6 @@ module.exports = {
         );
       }
 
-      // WARN SYSTEM
       if (cmd === "warn") {
         if (!isGroup) {
           return send(
