@@ -1,3 +1,4 @@
+
 const fs = require("fs");
 const path = require("path");
 const config = require("../config");
@@ -9,16 +10,11 @@ try {
 
   console.log("[MENU VOICE CHECK]", {
     path: require.resolve("../lib/voiceHelper"),
-    sendVoicePayload:
-      typeof voiceHelper.sendVoicePayload,
-    sendVoiceSafe:
-      typeof voiceHelper.sendVoiceSafe
+    sendVoicePayload: typeof voiceHelper.sendVoicePayload,
+    sendVoiceSafe: typeof voiceHelper.sendVoiceSafe
   });
 } catch (error) {
-  console.error(
-    "[MENU VOICE LOAD ERROR]",
-    error?.message || error
-  );
+  console.error("[MENU VOICE LOAD ERROR]", error?.message || error);
 }
 
 let botControl = null;
@@ -26,19 +22,13 @@ let botControl = null;
 try {
   botControl = require("../lib/botControl");
 } catch (error) {
-  console.error(
-    "[MENU CONTROL LOAD ERROR]",
-    error?.message || error
-  );
+  console.error("[MENU CONTROL LOAD ERROR]", error?.message || error);
 }
 
 const READ_MORE = "\u200e".repeat(4001);
 
 const DEFAULT_DP_URL =
   "https://raw.githubusercontent.com/s21408590-spec/Zakhmi-MD/refs/heads/main/design_02_panel_2.png";
-
-const DEFAULT_CHANNEL_URL =
-  "https://whatsapp.com/channel/0029Vb9kgmeId7nQ2BCcte22";
 
 const DEFAULT_CHANNEL_JID =
   "120363412390960714@newsletter";
@@ -52,14 +42,6 @@ const MAGIC_COMMANDS = [
   "darkmagic",
   "wizard"
 ];
-
-function getChannelUrl() {
-  return (
-    process.env.CHANNEL_URL ||
-    config.channelUrl ||
-    DEFAULT_CHANNEL_URL
-  );
-}
 
 function getChannelJid() {
   return (
@@ -93,7 +75,6 @@ function getNewsletterContextInfo() {
   return {
     forwardingScore: 3,
     isForwarded: true,
-
     forwardedNewsletterMessageInfo: {
       newsletterJid: getChannelJid(),
       serverMessageId,
@@ -104,16 +85,9 @@ function getNewsletterContextInfo() {
 
 function getControlStoreSafe() {
   try {
-    return (
-      botControl?.ensureControlStore?.() ||
-      null
-    );
+    return botControl?.ensureControlStore?.() || null;
   } catch (error) {
-    console.error(
-      "[MENU CONTROL ERROR]",
-      error
-    );
-
+    console.error("[MENU CONTROL ERROR]", error);
     return null;
   }
 }
@@ -124,10 +98,9 @@ function getDynamicCommandCount(ctx = {}) {
   if (reg?.commands instanceof Map) {
     return {
       primary: reg.commands.size,
-      aliases:
-        reg.aliases instanceof Map
-          ? reg.aliases.size
-          : 0
+      aliases: reg.aliases instanceof Map
+        ? reg.aliases.size
+        : 0
     };
   }
 
@@ -149,13 +122,8 @@ function getDynamicCommandCount(ctx = {}) {
   };
 }
 
-function formatUptimeShort(
-  sec = process.uptime()
-) {
-  const s = Math.max(
-    0,
-    Math.floor(Number(sec) || 0)
-  );
+function formatUptimeShort(sec = process.uptime()) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
 
   return (
     `${Math.floor(s / 3600)}h ` +
@@ -165,48 +133,29 @@ function formatUptimeShort(
 }
 
 function getRegistryMap(registry) {
-  if (registry instanceof Map) {
-    return registry;
-  }
-
-  if (registry?.commands instanceof Map) {
-    return registry.commands;
-  }
-
+  if (registry instanceof Map) return registry;
+  if (registry?.commands instanceof Map) return registry.commands;
   return null;
 }
 
 function isCommandAvailable(registry, name) {
   if (!registry) return true;
 
-  const key = String(name || "")
-    .toLowerCase();
+  const key = String(name || "").toLowerCase();
 
-  if (
-    registry.commands instanceof Map &&
-    registry.commands.has(key)
-  ) {
+  if (registry.commands instanceof Map && registry.commands.has(key)) {
     return true;
   }
 
-  if (
-    registry.aliases instanceof Map &&
-    registry.aliases.has(key)
-  ) {
+  if (registry.aliases instanceof Map && registry.aliases.has(key)) {
     return true;
   }
 
-  if (
-    registry.lookup instanceof Map &&
-    registry.lookup.has(key)
-  ) {
+  if (registry.lookup instanceof Map && registry.lookup.has(key)) {
     return true;
   }
 
-  if (
-    registry instanceof Map &&
-    registry.has(key)
-  ) {
+  if (registry instanceof Map && registry.has(key)) {
     return true;
   }
 
@@ -218,56 +167,31 @@ function buildSections(prefix, registry) {
     {
       title: "📜 MENU & INFO",
       cmds: [
-        "menu",
-        "owner",
-        "love",
-        "me",
-        "alive",
-        "ping",
-        "speed",
-        "status"
+        "menu", "owner", "love", "me",
+        "alive", "ping", "speed", "status"
       ]
     },
     {
       title: "🔐 ACCOUNT & VOICE TOOLS",
       cmds: [
-        "pair",
-        "jid",
-        "dp",
-        "addvoice",
-        "delvoice",
-        "listvoice",
-        "me",
-        "tts"
+        "pair", "jid", "dp", "addvoice",
+        "delvoice", "listvoice", "tts"
       ]
     },
     {
       title: "🛠️ OWNER & LIVE CONTROL",
       cmds: [
-        "ctrl",
-        "repair",
-        "bigbroadcast",
-        "restart",
-        "setprefix",
-        "setname"
+        "ctrl", "repair", "bigbroadcast",
+        "restart", "setprefix", "setname"
       ]
     },
     {
       title: "🎨 STICKERS & CONVERTER",
       cmds: [
-        "sticker",
-        "s",
-        "ssticker",
-        "tomp3",
-        "audioconvert",
-        "take",
-        "steal",
-        "circle",
-        "round",
-        "crop",
-        "blur",
-        "emojimix",
-        "tovideo"
+        "sticker", "s", "ssticker", "tomp3",
+        "audioconvert", "take", "steal",
+        "circle", "round", "crop", "blur",
+        "emojimix", "tovideo"
       ]
     },
     {
@@ -276,151 +200,79 @@ function buildSections(prefix, registry) {
     },
     {
       title: "🎵 AUDIO, VIDEO & MOVIES",
-      cmds: [
-        "play",
-        "video",
-        "movie",
-        "yts"
-      ]
+      cmds: ["play", "video", "movie", "yts"]
     },
     {
       title: "🔎 SEARCH & SOCIAL",
       cmds: [
-        "yts",
-        "tiktok",
-        "ig",
-        "fb",
-        "tts",
-        "photo",
-        "wiki",
-        "define",
-        "weather",
-        "translate",
-        "qr",
-        "github"
+        "tiktok", "ig", "fb", "photo",
+        "wiki", "define", "weather",
+        "translate", "qr", "github"
       ]
     },
     {
       title: "⚙️ MODE & REACT",
       cmds: [
-        "mode",
-        "public",
-        "private",
-        "react",
-        "autoreact",
-        "chatbot"
+        "mode", "public", "private",
+        "react", "autoreact", "chatbot"
       ]
     },
     {
       title: "👢 KICK & TAG SUITE",
       cmds: [
-        "k",
-        "kick",
-        "kickwarn",
-        "ghostkick",
-        "kickall",
-        "kicknonadmins",
-        "kickbots",
-        "tagall",
-        "tagallnum",
-        "listall",
-        "admins"
+        "k", "kick", "kickwarn", "ghostkick",
+        "kickall", "kicknonadmins", "kickbots",
+        "tagall", "tagallnum", "listall", "admins"
       ]
     },
     {
       title: "⛔ BAN & GUARD SUITE",
       cmds: [
-        "ban",
-        "unban",
-        "banlist",
-        "clearbans",
-        "checkban",
-        "gban",
-        "globalban",
-        "unglobalban",
-        "gbanlist",
-        "bangroup",
-        "ungroup",
-        "bannedgroups"
+        "ban", "unban", "banlist", "clearbans",
+        "checkban", "gban", "globalban",
+        "unglobalban", "gbanlist", "bangroup",
+        "ungroup", "bannedgroups"
       ]
     },
     {
       title: "➕ ADD & QUEUE SUITE",
       cmds: [
-        "add",
-        "autoadd",
-        "addqueue",
-        "runadd",
-        "clearaddqueue"
+        "add", "autoadd", "addqueue",
+        "runadd", "clearaddqueue"
       ]
     },
     {
       title: "👥 GROUP MANAGEMENT",
       cmds: [
-        "link",
-        "warn",
-        "unwarn",
-        "warns",
-        "promote",
-        "demote",
-        "open",
-        "close",
-        "glink",
-        "revoke",
-        "hidetag",
-        "report",
-        "welcome",
-        "goodbye",
-        "setdesc",
-        "setsubject",
-        "tagadmin"
+        "link", "warn", "unwarn", "warns",
+        "promote", "demote", "open", "close",
+        "glink", "revoke", "hidetag", "report",
+        "welcome", "goodbye", "setdesc",
+        "setsubject", "tagadmin"
       ]
     },
     {
       title: "🎭 FUN & VIBES",
       cmds: [
-        "quote",
-        "fact",
-        "joke",
-        "shayari",
-        "roast",
-        "ship",
-        "rate",
-        "truth",
-        "dare",
-        "8ball",
-        "hack",
-        "emoji"
+        "quote", "fact", "joke", "shayari",
+        "roast", "ship", "rate", "truth",
+        "dare", "8ball", "hack", "emoji"
       ]
     },
     {
       title: "🧰 TEXT & FREE TOOLS",
       cmds: [
-        "calc",
-        "coin",
-        "dice",
-        "time",
-        "reverse",
-        "upper",
-        "lower",
-        "count",
-        "encode",
-        "decode",
-        "uuid",
-        "password",
-        "shorturl"
+        "calc", "coin", "dice", "time",
+        "reverse", "upper", "lower", "count",
+        "encode", "decode", "uuid",
+        "password", "shorturl"
       ]
     },
     {
       title: "🩺 TECH & DIAGNOSTICS",
       cmds: [
-        "sysinfo",
-        "envcheck",
-        "apicheck",
-        "ffmpegcheck",
-        "audiocheck",
-        "cmdlist",
-        "gc"
+        "sysinfo", "envcheck", "apicheck",
+        "ffmpegcheck", "audiocheck", "cmdlist", "gc"
       ]
     },
     {
@@ -429,75 +281,46 @@ function buildSections(prefix, registry) {
     }
   ];
 
-  const listed = new Set(
-    sections.flatMap((section) =>
-      section.cmds.map((command) =>
-        String(command).toLowerCase()
-      )
-    )
-  );
+  const seen = new Set();
 
-  const registryMap =
-    getRegistryMap(registry);
+  const prepared = sections.map(section => {
+    const commands = section.cmds
+      .map(command => String(command).trim().toLowerCase())
+      .filter(command => {
+        if (!command || seen.has(command)) return false;
+        if (!isCommandAvailable(registry, command)) return false;
+
+        seen.add(command);
+        return true;
+      });
+
+    return {
+      title: section.title,
+      cmds: commands
+    };
+  });
+
+  const registryMap = getRegistryMap(registry);
 
   if (registryMap) {
-    const missing = [
-      ...registryMap.keys()
-    ]
-      .map((name) =>
-        String(name).toLowerCase()
-      )
-      .filter(
-        (name) =>
-          name && !listed.has(name)
-      )
+    const missing = [...registryMap.keys()]
+      .map(name => String(name).trim().toLowerCase())
+      .filter(name => name && !seen.has(name))
       .sort();
 
     if (missing.length) {
-      sections.push({
-        title: "🧩 OTHER AVAILABLE COMMANDS",
+      prepared.push({
+        title: "🧩 OTHER ACTIVE COMMANDS",
         cmds: missing
       });
     }
   }
 
-  const seen = new Set();
-
-  return sections
-    .map((section) => ({
+  return prepared.filter(section => section.cmds.length > 0)
+    .map(section => ({
       title: section.title,
-
-      cmds: section.cmds
-        .map((command) =>
-          String(command)
-            .trim()
-            .toLowerCase()
-        )
-        .filter((command) => {
-          if (!command || seen.has(command)) {
-            return false;
-          }
-
-          if (
-            !isCommandAvailable(
-              registry,
-              command
-            )
-          ) {
-            return false;
-          }
-
-          seen.add(command);
-          return true;
-        })
-        .map((command) =>
-          `${prefix}${command}`
-        )
-    }))
-    .filter(
-      (section) =>
-        section.cmds.length > 0
-    );
+      cmds: section.cmds.map(command => `${prefix}${command}`)
+    }));
 }
 
 function getLocalMenuImage() {
@@ -510,17 +333,11 @@ function getLocalMenuImage() {
 
   for (const file of candidates) {
     try {
-      if (
-        fs.existsSync(file) &&
-        fs.statSync(file).isFile()
-      ) {
+      if (fs.existsSync(file) && fs.statSync(file).isFile()) {
         return fs.readFileSync(file);
       }
     } catch (error) {
-      console.error(
-        "[MENU DP READ ERROR]",
-        error?.message || error
-      );
+      console.error("[MENU DP READ ERROR]", error?.message || error);
     }
   }
 
@@ -528,27 +345,24 @@ function getLocalMenuImage() {
 }
 
 function getVoiceFile(category) {
-  const ownerFile =
+  const filename =
     category === "owner"
       ? "AUD-20261212-WA0051.mp3"
       : "AUD-20261212-WA0052.mp3";
 
   const candidates = [
-    path.resolve(__dirname, "../assets/audio", ownerFile),
-    path.resolve(__dirname, "../assets/audio", category, ownerFile),
-    path.resolve(__dirname, "media/me", ownerFile),
-    path.resolve(__dirname, "media", ownerFile),
-    path.resolve(__dirname, "../media", ownerFile),
-    path.resolve(__dirname, "../media/audio", ownerFile),
-    path.resolve(__dirname, "../audio", ownerFile)
+    path.resolve(__dirname, "../assets/audio", filename),
+    path.resolve(__dirname, "../assets/audio", category, filename),
+    path.resolve(__dirname, "media/me", filename),
+    path.resolve(__dirname, "media", filename),
+    path.resolve(__dirname, "../media", filename),
+    path.resolve(__dirname, "../media/audio", filename),
+    path.resolve(__dirname, "../audio", filename)
   ];
 
   for (const file of candidates) {
     try {
-      if (
-        fs.existsSync(file) &&
-        fs.statSync(file).isFile()
-      ) {
+      if (fs.existsSync(file) && fs.statSync(file).isFile()) {
         return file;
       }
     } catch (_) {}
@@ -557,45 +371,25 @@ function getVoiceFile(category) {
   return null;
 }
 
-async function sendMenuVoice(
-  sock,
-  jid,
-  msg
-) {
-  if (
-    typeof voiceHelper?.sendVoicePayload ===
-    "function"
-  ) {
+async function sendMenuVoice(sock, jid, msg) {
+  if (typeof voiceHelper?.sendVoicePayload === "function") {
     try {
-      await voiceHelper.sendVoicePayload(
-        sock,
-        jid,
-        "menu",
-        msg
-      );
-
+      await voiceHelper.sendVoicePayload(sock, jid, "menu", msg);
       return true;
     } catch (error) {
-      console.error(
-        "[MENU VOICE HELPER ERROR]",
-        error?.message || error
-      );
+      console.error("[MENU VOICE HELPER ERROR]", error?.message || error);
     }
   }
 
   if (
-    typeof voiceHelper?.getPoolForCategory ===
-    "function" &&
-    typeof voiceHelper?.sendVoiceSafe ===
-    "function"
+    typeof voiceHelper?.getPoolForCategory === "function" &&
+    typeof voiceHelper?.sendVoiceSafe === "function"
   ) {
     try {
-      const pool =
-        voiceHelper.getPoolForCategory("menu");
+      const pool = voiceHelper.getPoolForCategory("menu");
 
       const voice =
-        typeof voiceHelper.pickRandomItem ===
-        "function"
+        typeof voiceHelper.pickRandomItem === "function"
           ? voiceHelper.pickRandomItem(pool)
           : Array.isArray(pool)
             ? pool[0]
@@ -613,20 +407,14 @@ async function sendMenuVoice(
         return true;
       }
     } catch (error) {
-      console.error(
-        "[MENU VOICE SAFE ERROR]",
-        error?.message || error
-      );
+      console.error("[MENU VOICE SAFE ERROR]", error?.message || error);
     }
   }
 
   const file = getVoiceFile("menu");
 
   if (!file) {
-    console.error(
-      "[MENU VOICE] Menu voice file not found."
-    );
-
+    console.error("[MENU VOICE] Menu voice file not found.");
     return false;
   }
 
@@ -643,11 +431,7 @@ async function sendMenuVoice(
 
     return true;
   } catch (error) {
-    console.error(
-      "[MENU VOICE SEND ERROR]",
-      error?.message || error
-    );
-
+    console.error("[MENU VOICE SEND ERROR]", error?.message || error);
     return false;
   }
 }
@@ -659,23 +443,13 @@ module.exports = {
   description: "Show SHAHZAD MD command menu",
 
   async execute(sock, msg, ctx = {}) {
-    const jid =
-      ctx.jid ||
-      msg?.key?.remoteJid;
-
+    const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const prefix =
-      ctx.prefix ||
-      config.prefix ||
-      ".";
+    const prefix = ctx.prefix || config.prefix || ".";
+    const botName = config.botName || "SHAHZAD MD";
 
-    const botName =
-      config.botName ||
-      "SHAHZAD MD";
-
-    const store =
-      getControlStoreSafe();
+    const store = getControlStoreSafe();
 
     const mode = String(
       store?.mode ||
@@ -684,17 +458,8 @@ module.exports = {
       "public"
     ).toUpperCase();
 
-    const uptime =
-      formatUptimeShort();
-
-    const counts =
-      getDynamicCommandCount(ctx);
-
-    const channelUrl =
-      getChannelUrl();
-
-    const channelJid =
-      getChannelJid();
+    const uptime = formatUptimeShort();
+    const counts = getDynamicCommandCount(ctx);
 
     const dpUrl =
       process.env.MENU_DP_URL ||
@@ -706,15 +471,12 @@ module.exports = {
       ctx.commands ||
       ctx.commandMap;
 
-    const sections =
-      buildSections(prefix, registry);
+    const sections = buildSections(prefix, registry);
 
-    const totalListed =
-      sections.reduce(
-        (sum, section) =>
-          sum + section.cmds.length,
-        0
-      );
+    const totalListed = sections.reduce(
+      (sum, section) => sum + section.cmds.length,
+      0
+    );
 
     const loadedText =
       counts.primary === null
@@ -734,19 +496,15 @@ module.exports = {
 
     const bodyLines = [
       `📊 *Loaded:* ${loadedText}`,
-      `📋 *Listed:* ${totalListed} unique commands`,
+      `📋 *Listed:* ${totalListed} active commands`,
       ""
     ];
 
     for (const section of sections) {
-      bodyLines.push(
-        `${section.title} (${section.cmds.length})`
-      );
+      bodyLines.push(`${section.title} (${section.cmds.length})`);
 
       for (const command of section.cmds) {
-        bodyLines.push(
-          `│ ${command}`
-        );
+        bodyLines.push(`│ ${command}`);
       }
 
       bodyLines.push("");
@@ -756,10 +514,6 @@ module.exports = {
       "━━━━━━━━━━━━━━━━━━━━━━━━",
       "🪄 *SHAHZAD MD MAGIC WORLD*",
       "✨ Explore the magic commands.",
-      "",
-      "📢 *OFFICIAL WHATSAPP CHANNEL*",
-      `Channel JID: ${channelJid}`,
-      `Channel Link: ${channelUrl}`,
       "",
       `🌐 Powered by ${botName}`,
       "━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -771,18 +525,14 @@ module.exports = {
       "\n" +
       bodyLines.join("\n");
 
-    const newsletterContext =
-      getNewsletterContextInfo();
+    const newsletterContext = getNewsletterContextInfo();
+    const localImage = getLocalMenuImage();
 
-    const localImage =
-      getLocalMenuImage();
-
-    const imageContent =
-      localImage
-        ? localImage
-        : dpUrl
-          ? { url: dpUrl }
-          : null;
+    const imageContent = localImage
+      ? localImage
+      : dpUrl
+        ? { url: dpUrl }
+        : null;
 
     let sentMenu = false;
 
@@ -801,10 +551,7 @@ module.exports = {
 
         sentMenu = true;
       } catch (error) {
-        console.error(
-          "[MENU IMAGE ERROR]",
-          error?.message || error
-        );
+        console.error("[MENU IMAGE ERROR]", error?.message || error);
       }
     }
 
@@ -821,46 +568,13 @@ module.exports = {
 
         sentMenu = true;
       } catch (error) {
-        console.error(
-          "[MENU TEXT ERROR]",
-          error?.message || error
-        );
+        console.error("[MENU TEXT ERROR]", error?.message || error);
       }
     }
 
-    if (!sentMenu) {
-      return;
-    }
+    if (!sentMenu) return;
 
-    /*
-     * Separate URL message:
-     * this makes the channel address independently clickable.
-     */
-    try {
-      await sock.sendMessage(
-        jid,
-        {
-          text: [
-            "📢 *FOLLOW OUR OFFICIAL WHATSAPP CHANNEL*",
-            channelUrl
-          ].join("\n")
-        },
-        msg ? { quoted: msg } : undefined
-      );
-    } catch (error) {
-      console.error(
-        "[MENU CHANNEL LINK ERROR]",
-        error?.message || error
-      );
-    }
-
-    /*
-     * Preserve the existing menu voice attachment.
-     */
-    await sendMenuVoice(
-      sock,
-      jid,
-      msg
-    );
+    // Keep the existing menu voice. No separate channel-link message is sent.
+    await sendMenuVoice(sock, jid, msg);
   }
 };
