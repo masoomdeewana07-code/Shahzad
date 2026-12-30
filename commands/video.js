@@ -1,25 +1,21 @@
-
-const { fetchMediaFromApi } = require("../lib/mediaDownloader");
+const { fetchMediaFromApi, BOT_SIGNATURE } = require("../lib/mediaDownloader");
 
 const MAX_SIZE = 64 * 1024 * 1024;
 
 function searchReply(results) {
-  if (!Array.isArray(results) || !results.length) {
-    return "";
-  }
-
+  if (!Array.isArray(results) || !results.length) return "";
   return [
-    "🎬 Pakistani & Indian Video Search",
+    "🎬 *Pakistani & Indian Video Search*",
     "",
-    ...results.slice(0, 8).map((item, index) => {
-      return [
-        `${index + 1}. ${item.title || "Video"}`,
-        item.duration ? `⏱️ ${item.duration}` : "",
+    ...results.slice(0, 6).map((item, i) =>
+      [
+        `${i + 1}. *${item.title || "Video"}*`,
+        `👤 ${item.channel || "Unknown"} | 👁️ ${item.views || "N/A"} | ⏱️ ${item.duration || "N/A"}`,
         item.url || ""
-      ].filter(Boolean).join("\n");
-    }),
+      ].filter(Boolean).join("\n")
+    ),
     "",
-    "Only authorized downloadable videos can be sent directly."
+    BOT_SIGNATURE
   ].join("\n\n");
 }
 
@@ -27,33 +23,22 @@ module.exports = {
   name: "video",
   aliases: ["playvideo", "videoplay", "vid"],
   category: "media",
-  description: "Search Pakistani and Indian videos",
+  description: "Search and send Pakistani & Indian videos with info",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const query = String(
-      ctx.argsText || (ctx.args || []).join(" ") || ""
-    ).trim();
-
+    const query = String(ctx.argsText || (ctx.args || []).join(" ") || "").trim();
     if (!query) {
-      return sock.sendMessage(
-        jid,
-        { text: "🎬 Usage: .video song name" },
-        { quoted: msg }
-      );
+      return sock.sendMessage(jid, { text: "🎬 Usage: .video <song name>" }, { quoted: msg });
     }
 
     try {
       const result = await fetchMediaFromApi(query, "video");
 
-      if (!Buffer.isBuffer(result?.buffer)) {
-        throw new Error("Invalid video response.");
-      }
-
-      if (!result.buffer.length || result.buffer.length > MAX_SIZE) {
-        throw new Error("Video is empty or exceeds the 64 MB limit.");
+      if (!Buffer.isBuffer(result?.buffer) || !result.buffer.length || result.buffer.length > MAX_SIZE) {
+        throw new Error("Video is empty or exceeds 64 MB limit.");
       }
 
       await sock.sendMessage(
@@ -61,28 +46,24 @@ module.exports = {
         {
           video: result.buffer,
           mimetype: result.mimetype || "video/mp4",
-          fileName: `${String(result.title || "video")
-            .replace(/[^\w.-]/g, "_")
-            .slice(0, 70)}.mp4`,
-          caption: `🎬 ${result.title || query}\n\nSHAHZAD MD`
+          fileName: `${String(result.title || "video").replace(/[^\w.-]/g, "_").slice(0, 70)}.mp4`,
+          caption: result.infoCard || `🎬 ${result.title || query}\n\n${BOT_SIGNATURE}`
         },
         { quoted: msg }
       );
-
     } catch (error) {
       console.error("[VIDEO ERROR]", error?.message || error);
 
-      const reply =
-        searchReply(error.searchResults) ||
-        "❌ No authorized video file was found. Please try another name.";
+      if (error.thumbnailBuffer) {
+        await sock.sendMessage(
+          jid,
+          { image: error.thumbnailBuffer, caption: error.infoCard || BOT_SIGNATURE },
+          { quoted: msg }
+        ).catch(() => {});
+      }
 
-      await sock.sendMessage(
-        jid,
-        { text: reply },
-        { quoted: msg }
-      ).catch(err => {
-        console.error("[VIDEO REPLY ERROR]", err?.message || err);
-      });
+      const reply = searchReply(error.searchResults) || "❌ No downloadable video found.";
+      await sock.sendMessage(jid, { text: reply }, { quoted: msg }).catch(() => {});
     }
   }
 };
