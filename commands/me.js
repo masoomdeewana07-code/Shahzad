@@ -1,3 +1,4 @@
+
 const {
   getPoolForCategory,
   pickRandomItem,
@@ -14,18 +15,19 @@ module.exports = {
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
+
     if (!jid) return;
 
     try {
       const pool = getPoolForCategory("me");
 
-      console.log(`[ME] Found ${pool.length} voice files.`);
+      console.log(`[ME] Available voice files: ${pool.length}`);
 
       if (!pool.length) {
         await sock.sendMessage(
           jid,
           {
-            text: "No ME voice files found. Check the assets/audio folder."
+            text: "No ME voice files found. Check assets/audio and database/voices.json."
           },
           { quoted: msg }
         );
@@ -37,7 +39,7 @@ module.exports = {
       if (!selected) {
         await sock.sendMessage(
           jid,
-          { text: "Unable to select a voice file." },
+          { text: "No voice file could be selected." },
           { quoted: msg }
         );
         return;
@@ -55,7 +57,7 @@ module.exports = {
         await sock.sendMessage(
           jid,
           {
-            text: "The voice file could not be sent. Please check the audio file and Railway logs."
+            text: "Voice delivery failed. Check the audio file and FFmpeg installation."
           },
           { quoted: msg }
         );
@@ -63,10 +65,11 @@ module.exports = {
       }
 
       lastVoice = selected;
-      console.log("[ME] Voice sent successfully.");
+
+      console.log(`[ME] Voice sent: ${selected}`);
 
     } catch (error) {
-      console.error("[ME ERROR]", error);
+      console.error("[ME COMMAND ERROR]", error);
 
       await sock.sendMessage(
         jid,
