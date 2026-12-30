@@ -128,10 +128,82 @@ module.exports = {
 
       const groupOwner = meta.owner || meta.subjectOwner || "";
 
+      // KICK ALL
       if (cmd === "kickall") {
+        if (!senderIsAdmin) {
+          return send("Only group admins can use Kick All.");
+        }
+
+        if (!botIsAdmin) {
+          return send("Please make SHAHZAD MD a group admin first.");
+        }
+
+        const targets = participants.filter(p =>
+          p?.id &&
+          !isAdmin(p) &&
+          !sameUser(p.id, groupOwner) &&
+          !botIds.some(id => sameUser(p.id, id))
+        );
+
+        if (!targets.length) {
+          return send("No removable members were found.");
+        }
+
+        const confirmation = String(ctx.argsText || "")
+          .trim()
+          .toLowerCase();
+
+        if (confirmation !== "confirm") {
+          return send(
+            "SHAHZAD MD KICK ALL\n\n" +
+            `Group: ${meta.subject || "Group"}\n` +
+            `Removable members: ${targets.length}\n\n` +
+            "This action will remove all eligible non-admin members.\n" +
+            "Group admins, the group owner and the bot are excluded.\n\n" +
+            "To confirm, send:\n" +
+            "`.kickall confirm`"
+          );
+        }
+
+        await send(
+          `Kick All started.\nEligible members: ${targets.length}\nPlease wait...`
+        );
+
+        let removed = 0;
+        let failed = 0;
+        const chunkSize = 5;
+
+        for (let i = 0; i < targets.length; i += chunkSize) {
+          const chunk = targets
+            .slice(i, i + chunkSize)
+            .map(p => p.id);
+
+          try {
+            await sock.groupParticipantsUpdate(
+              jid,
+              chunk,
+              "remove"
+            );
+
+            removed += chunk.length;
+          } catch (error) {
+            failed += chunk.length;
+            console.error(
+              "[KICK ALL BATCH ERROR]",
+              error?.message || error
+            );
+          }
+
+          if (i + chunkSize < targets.length) {
+            await sleep(1200);
+          }
+        }
+
         return send(
-          "Bulk group removal is disabled.\n\n" +
-          "Use `.kick @user` to remove an individual member."
+          "KICK ALL FINISHED\n\n" +
+          `Successfully processed: ${removed}\n` +
+          `Failed batches: ${failed}\n\n` +
+          "Admins and protected members were not targeted."
         );
       }
 
@@ -219,6 +291,7 @@ module.exports = {
         return;
       }
 
+      // INDIVIDUAL KICK
       const removalCommands = [
         "k",
         "kick",
@@ -249,8 +322,7 @@ module.exports = {
         );
       }
 
-      if (sameUser(target, botIds[0]) ||
-          botIds.some(id => sameUser(target, id))) {
+      if (botIds.some(id => sameUser(target, id))) {
         return send("The bot cannot remove itself.");
       }
 
