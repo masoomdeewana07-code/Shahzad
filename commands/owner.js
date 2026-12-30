@@ -2,11 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const config = require("../config");
 
-const DEFAULT_OWNER_NAME =
-  "SHAHZAD ZAKHMI";
-
-const DEFAULT_OWNER_CONTACT =
-  "03067293211";
+const DEFAULT_OWNER_NAME = "SHAHZAD ZAKHMI";
+const DEFAULT_OWNER_CONTACT = "03067293211";
 
 const DEFAULT_CHANNEL_URL =
   "https://whatsapp.com/channel/0029Vb9kgmeId7nQ2BCcte22";
@@ -67,8 +64,7 @@ function getChannelUrl() {
 }
 
 function getOwnerVoiceFile() {
-  const filename =
-    "AUD-20261212-WA0051.mp3";
+  const filename = "AUD-20261212-WA0051.mp3";
 
   const candidates = [
     path.resolve(__dirname, "../assets/audio", filename),
@@ -94,25 +90,16 @@ function getOwnerVoiceFile() {
   return null;
 }
 
-async function sendOwnerVoice(
-  sock,
-  jid,
-  msg
-) {
-  /*
-   * First try the project's voice pool helper.
-   */
+async function sendOwnerVoice(sock, jid, msg) {
   if (
-    typeof voiceHelper?.getPoolForCategory ===
-    "function"
+    typeof voiceHelper?.getPoolForCategory === "function"
   ) {
     try {
       const pool =
         voiceHelper.getPoolForCategory("owner");
 
       const voice =
-        typeof voiceHelper.pickRandomItem ===
-        "function"
+        typeof voiceHelper.pickRandomItem === "function"
           ? voiceHelper.pickRandomItem(pool)
           : Array.isArray(pool)
             ? pool[0]
@@ -120,8 +107,7 @@ async function sendOwnerVoice(
 
       if (
         voice &&
-        typeof voiceHelper.sendVoiceSafe ===
-        "function"
+        typeof voiceHelper.sendVoiceSafe === "function"
       ) {
         await voiceHelper.sendVoiceSafe(
           sock,
@@ -141,12 +127,8 @@ async function sendOwnerVoice(
     }
   }
 
-  /*
-   * Support the alternate helper API if it exists.
-   */
   if (
-    typeof voiceHelper?.sendVoicePayload ===
-    "function"
+    typeof voiceHelper?.sendVoicePayload === "function"
   ) {
     try {
       await voiceHelper.sendVoicePayload(
@@ -165,11 +147,7 @@ async function sendOwnerVoice(
     }
   }
 
-  /*
-   * Direct file fallback keeps the reserved Owner voice.
-   */
-  const file =
-    getOwnerVoiceFile();
+  const file = getOwnerVoiceFile();
 
   if (!file) {
     console.error(
@@ -214,17 +192,10 @@ module.exports = {
 
     if (!jid) return;
 
-    const ownerName =
-      getOwnerName();
-
-    const ownerContact =
-      getOwnerContact();
-
-    const botName =
-      getBotName();
-
-    const channelUrl =
-      getChannelUrl();
+    const ownerName = getOwnerName();
+    const ownerContact = getOwnerContact();
+    const botName = getBotName();
+    const channelUrl = getChannelUrl();
 
     const ownerText = [
       "╭━━〔 👑 OWNER DETAILS 〕━━╮",
@@ -257,31 +228,7 @@ module.exports = {
       return;
     }
 
-    /*
-     * Send the channel link separately so it is
-     * independently clickable on WhatsApp.
-     */
-    try {
-      await sock.sendMessage(
-        jid,
-        {
-          text: [
-            "📢 *FOLLOW SHAHZAD ZAKHMI OFFICIAL CHANNEL*",
-            channelUrl
-          ].join("\n")
-        },
-        msg ? { quoted: msg } : undefined
-      );
-    } catch (error) {
-      console.error(
-        "[OWNER CHANNEL LINK ERROR]",
-        error?.message || error
-      );
-    }
-
-    /*
-     * Preserve the existing Owner voice attachment.
-     */
+    // Preserve the existing Owner voice attachment.
     await sendOwnerVoice(
       sock,
       jid,
