@@ -1,3 +1,4 @@
+
 const fs = require("fs");
 const path = require("path");
 const config = require("./config");
@@ -11,9 +12,6 @@ const {
 } = require("./lib/sessionManager");
 
 const { startHttpServer } = require("./server");
-
-const DEFAULT_CHANNEL_URL =
-  "https://whatsapp.com/channel/0029Vb9kgmeId7nQ2BCcte22";
 
 const DEFAULT_CHANNEL_JID =
   "120363412390960714@newsletter";
@@ -48,14 +46,6 @@ const messageHandlerMod =
   safeRequire("./handler") ||
   safeRequire("./lib/commandHandler");
 
-function getChannelUrl() {
-  return (
-    process.env.CHANNEL_URL ||
-    config.channelUrl ||
-    DEFAULT_CHANNEL_URL
-  );
-}
-
 function getChannelJid() {
   return (
     process.env.CHANNEL_JID ||
@@ -84,10 +74,8 @@ function getMenuDpUrl() {
 /*
  * WhatsApp Newsletter attribution metadata.
  *
- * CHANNEL_POST_ID should ideally be the ID of an existing
- * post in your own WhatsApp channel.
- *
- * The default value 1 follows the public Baileys examples.
+ * This keeps newsletter-style forwarding attribution.
+ * It does not create a genuine native forwarded post.
  */
 function getNewsletterContextInfo() {
   const configuredPostId = Number(
@@ -175,7 +163,6 @@ async function sendActiveNotice(sock, sessionId) {
     "Send .menu to view available commands.",
     "",
     "👑 Owner: SHAHZAD ZAKHMI",
-    `📢 Official Channel: ${getChannelUrl()}`,
     "",
     "╰━━━━━━━━━━━━━━━━━━╯"
   ].join("\n");
@@ -227,25 +214,6 @@ async function sendActiveNotice(sock, sessionId) {
   }
 
   if (!sent) return false;
-
-  /*
-   * Send the channel URL as a separate plain-text message.
-   * This keeps the URL clickable even if the image caption
-   * does not create a working link preview on a device.
-   */
-  try {
-    await sock.sendMessage(selfJid, {
-      text: [
-        "📢 FOLLOW OUR OFFICIAL WHATSAPP CHANNEL",
-        getChannelUrl()
-      ].join("\n")
-    });
-  } catch (linkError) {
-    console.error(
-      "[ACTIVE CHANNEL LINK ERROR]",
-      linkError?.message || linkError
-    );
-  }
 
   console.log(
     `[BOT] ACTIVE notice sent to connected account: ${sessionId}`
