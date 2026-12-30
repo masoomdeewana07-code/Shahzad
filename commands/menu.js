@@ -1,18 +1,10 @@
+const fs = require("fs");
+const path = require("path");
 const config = require("../config");
 
-let sendVoicePayload = null;
-
-try {
-  const voiceHelper = require("../lib/voiceHelper");
-  sendVoicePayload = voiceHelper.sendVoicePayload;
-
-  console.log("[MENU VOICE CHECK]", {
-    path: require.resolve("../lib/voiceHelper"),
-    sendVoicePayload: typeof sendVoicePayload
-  });
-} catch (error) {
-  console.error("[MENU VOICE LOAD ERROR]", error);
-}
+const {
+  sendVoicePayload
+} = require("../lib/voiceHelper");
 
 let botControl = null;
 
@@ -22,20 +14,17 @@ try {
   console.error("[MENU CONTROL LOAD ERROR]", error.message);
 }
 
-const READ_MORE = "\u200e".repeat(4001);
-
-const DEFAULT_DP_URL =
-  "https://raw.githubusercontent.com/s21408590-spec/Zakhmi-MD/refs/heads/main/design_02_panel_2.png";
-
-const DEFAULT_CHANNEL_URL =
+const CHANNEL_URL =
   "https://whatsapp.com/channel/0029Vb9kgmeId7nQ2BCcte22";
 
-const MAGIC_COMMANDS = [
-  "magic",
-  "spell",
-  "darkmagic",
-  "wizard"
-];
+const CHANNEL_JID =
+  "120363412390960714@newsletter";
+
+const MENU_IMAGE_PATH = path.join(
+  __dirname,
+  "..",
+  "design_02_panel_2.png"
+);
 
 function getControlStoreSafe() {
   try {
@@ -46,208 +35,135 @@ function getControlStoreSafe() {
   }
 }
 
-function getDynamicCommandCount(ctx = {}) {
-  const reg = ctx.registry;
-
-  if (reg?.commands instanceof Map) {
-    return {
-      primary: reg.commands.size,
-      aliases: reg.aliases instanceof Map
-        ? reg.aliases.size
-        : 0
-    };
-  }
-
-  const map = ctx.commands || ctx.commandMap;
-
-  if (map instanceof Map) {
-    return {
-      primary: map.size,
-      aliases: 0
-    };
-  }
-
-  return {
-    primary: null,
-    aliases: null
-  };
-}
-
-function formatUptimeShort(sec = process.uptime()) {
-  const s = Math.max(0, Math.floor(Number(sec) || 0));
+function formatUptimeShort(seconds = process.uptime()) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
 
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ${s % 60}s`;
 }
 
-function isCommandAvailable(registry, name) {
-  if (!registry) return true;
-
-  const key = String(name || "").toLowerCase();
-
-  if (registry.commands instanceof Map && registry.commands.has(key)) return true;
-  if (registry.aliases instanceof Map && registry.aliases.has(key)) return true;
-  if (registry.lookup instanceof Map && registry.lookup.has(key)) return true;
-  if (registry instanceof Map && registry.has(key)) return true;
-
-  return false;
+function getRegistry(ctx) {
+  return ctx.registry || ctx.commands || ctx.commandMap || null;
 }
 
-function buildSections(prefix, registry) {
-  const sections = [
-    {
-      title: "📜 MENU & INFO",
-      cmds: [
-        "menu", "owner", "love", "me",
-        "alive", "ping", "speed", "status"
-      ]
-    },
-    {
-      title: "🔐 ACCOUNT & VOICE TOOLS",
-      cmds: [
-        "pair", "jid", "dp", "addvoice",
-        "delvoice", "listvoice", "me", "tts"
-      ]
-    },
-    {
-      title: "🛠️ OWNER & LIVE CONTROL",
-      cmds: [
-        "ctrl", "repair", "bigbroadcast",
-        "restart", "setprefix", "setname"
-      ]
-    },
-    {
-      title: "🎨 STICKERS & CONVERTER",
-      cmds: [
-        "sticker", "s", "ssticker", "tomp3",
-        "audioconvert", "take", "steal",
-        "circle", "round", "crop", "blur",
-        "emojimix", "tovideo"
-      ]
-    },
-    {
-      title: "🔓 VIEW ONCE",
-      cmds: ["vv"]
-    },
-    {
-      title: "🎵 AUDIO, VIDEO & MOVIES",
-      cmds: [
-        "play", "video", "movie", "yts"
-      ]
-    },
-    {
-      title: "🔎 SEARCH & SOCIAL",
-      cmds: [
-        "yts", "tiktok", "ig", "fb",
-        "tts", "photo", "wiki", "define",
-        "weather", "translate", "qr", "github"
-      ]
-    },
-    {
-      title: "⚙️ MODE & REACT",
-      cmds: [
-        "mode", "public", "private",
-        "react", "autoreact", "chatbot"
-      ]
-    },
-    {
-      title: "👢 KICK & TAG SUITE",
-      cmds: [
-        "k", "kick", "kickwarn", "ghostkick",
-        "kickall", "kicknonadmins", "kickbots",
-        "tagall", "tagallnum", "listall", "admins"
-      ]
-    },
-    {
-      title: "⛔ BAN & GUARD SUITE",
-      cmds: [
-        "ban", "unban", "banlist", "clearbans",
-        "checkban", "gban", "globalban",
-        "unglobalban", "gbanlist", "bangroup",
-        "ungroup", "bannedgroups"
-      ]
-    },
-    {
-      title: "➕ ADD & QUEUE SUITE",
-      cmds: [
-        "add", "autoadd", "addqueue",
-        "runadd", "clearaddqueue"
-      ]
-    },
-    {
-      title: "👥 GROUP MANAGEMENT",
-      cmds: [
-        "link", "warn", "unwarn", "warns",
-        "promote", "demote", "open", "close",
-        "glink", "revoke", "hidetag", "report",
-        "welcome", "goodbye", "setdesc",
-        "setsubject", "tagadmin"
-      ]
-    },
-    {
-      title: "🎭 FUN & VIBES",
-      cmds: [
-        "quote", "fact", "joke", "shayari",
-        "roast", "ship", "rate", "truth",
-        "dare", "8ball", "hack", "emoji"
-      ]
-    },
-    {
-      title: "🧰 TEXT & FREE TOOLS",
-      cmds: [
-        "calc", "coin", "dice", "time",
-        "reverse", "upper", "lower", "count",
-        "encode", "decode", "uuid", "password",
-        "shorturl"
-      ]
-    },
-    {
-      title: "🩺 TECH & DIAGNOSTICS",
-      cmds: [
-        "sysinfo", "envcheck", "apicheck",
-        "ffmpegcheck", "audiocheck", "cmdlist", "gc"
-      ]
-    },
-    {
-      title: "🪄 MAGIC & DARK WORLD",
-      cmds: MAGIC_COMMANDS
-    }
-  ];
-
-  const listed = new Set(
-    sections.flatMap(section =>
-      section.cmds.map(command => String(command).toLowerCase())
-    )
-  );
-
-  const seen = new Set();
+function getCommandEntries(registry) {
+  let commandMap = null;
 
   if (registry?.commands instanceof Map) {
-    const missing = [...registry.commands.keys()]
-      .map(name => String(name).toLowerCase())
-      .filter(name => name && !listed.has(name))
-      .sort();
-
-    if (missing.length) {
-      sections.push({
-        title: "🧩 OTHER AVAILABLE COMMANDS",
-        cmds: missing
-      });
-    }
+    commandMap = registry.commands;
+  } else if (registry instanceof Map) {
+    commandMap = registry;
   }
 
-  return sections.map(section => ({
-    title: section.title,
-    cmds: section.cmds
-      .map(command => String(command).trim().toLowerCase())
-      .filter(command => {
-        if (!command || seen.has(command)) return false;
-        if (!isCommandAvailable(registry, command)) return false;
+  if (!commandMap) return [];
 
-        seen.add(command);
-        return true;
-      })
-      .map(command => `${prefix}${command}`)
-  })).filter(section => section.cmds.length > 0);
+  const entries = [];
+
+  for (const [key, command] of commandMap.entries()) {
+    if (!command || typeof command.execute !== "function") {
+      continue;
+    }
+
+    const name = String(command.name || key)
+      .trim()
+      .toLowerCase();
+
+    if (!name) continue;
+
+    entries.push({
+      name,
+      category: String(command.category || "Other").trim()
+    });
+  }
+
+  return entries.sort((a, b) =>
+    a.category.localeCompare(b.category) ||
+    a.name.localeCompare(b.name)
+  );
+}
+
+function buildSections(entries, prefix) {
+  const groups = new Map();
+
+  for (const item of entries) {
+    const category = item.category || "Other";
+
+    if (!groups.has(category)) {
+      groups.set(category, []);
+    }
+
+    groups.get(category).push(item.name);
+  }
+
+  const sections = [];
+
+  for (const [category, commands] of groups.entries()) {
+    const unique = [...new Set(commands)];
+
+    sections.push(
+      `╭━━〔 ${category.toUpperCase()} 〕━━╮`
+    );
+
+    for (const command of unique) {
+      sections.push(`┃  ${prefix}${command}`);
+    }
+
+    sections.push("╰━━━━━━━━━━━━━━━━━━╯");
+    sections.push("");
+  }
+
+  return sections;
+}
+
+function buildMenuText(ctx = {}) {
+  const prefix = ctx.prefix || config.prefix || ".";
+  const botName = config.botName || "SHAHZAD MD";
+  const ownerName = config.ownerName || "SHAHZAD ZAKHMI";
+
+  const store = getControlStoreSafe();
+
+  const mode = String(
+    store?.mode ||
+    ctx.mode ||
+    config.botMode ||
+    "public"
+  ).toUpperCase();
+
+  const entries = getCommandEntries(getRegistry(ctx));
+
+  const lines = [
+    "╔══════════════════════════════╗",
+    `       ✨ *${botName}* ✨`,
+    "╠══════════════════════════════╣",
+    `┃ 👑 Creator: ${ownerName}`,
+    "┃",
+    "┃ 🟢 Status: ONLINE",
+    `┃ ⚙️ Mode: ${mode}`,
+    `┃ 🔹 Prefix: ${prefix}`,
+    `┃ ⏱️ Uptime: ${formatUptimeShort()}`,
+    `┃ 📋 Commands: ${entries.length}`,
+    "╚══════════════════════════════╝",
+    "",
+    "👇 *SHAHZAD MD COMMAND MENU*",
+    ""
+  ];
+
+  lines.push(...buildSections(entries, prefix));
+
+  lines.push(
+    "╭━━〔 📢 OFFICIAL CHANNEL 〕━━╮",
+    "┃",
+    "┃ Follow Shahzad Zakhmi",
+    `┃ ${CHANNEL_URL}`,
+    "┃",
+    `┃ Channel JID: ${CHANNEL_JID}`,
+    "┃",
+    "╰━━━━━━━━━━━━━━━━━━━━╯",
+    "",
+    "✨ Thank you for using SHAHZAD MD.",
+    `👑 Created By: ${ownerName}`
+  );
+
+  return lines.join("\n");
 }
 
 module.exports = {
@@ -260,144 +176,59 @@ module.exports = {
     const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const prefix = ctx.prefix || config.prefix || ".";
-    const botName = config.botName || "SHAHZAD MD";
+    const menuText = buildMenuText(ctx);
 
-    const store = getControlStoreSafe();
+    try {
+      if (fs.existsSync(MENU_IMAGE_PATH)) {
+        const imageBuffer = fs.readFileSync(MENU_IMAGE_PATH);
 
-    const mode = String(
-      store?.mode ||
-      ctx.mode ||
-      config.botMode ||
-      "public"
-    ).toUpperCase();
-
-    const uptime = formatUptimeShort();
-    const counts = getDynamicCommandCount(ctx);
-
-    const channelUrl =
-      process.env.CHANNEL_URL ||
-      config.channelUrl ||
-      DEFAULT_CHANNEL_URL;
-
-    const channelJid =
-      process.env.CHANNEL_JID ||
-      config.channelJid ||
-      "120363412390960714@newsletter";
-
-    const dpUrl =
-      process.env.MENU_DP_URL ||
-      config.menuImageUrl ||
-      DEFAULT_DP_URL;
-
-    const sections = buildSections(
-      prefix,
-      ctx.registry || ctx.commands || ctx.commandMap
-    );
-
-    const totalListed = sections.reduce(
-      (sum, section) => sum + section.cmds.length,
-      0
-    );
-
-    const loadedText = counts.primary === null
-      ? "Registry unavailable"
-      : `${counts.primary} primary | ${counts.aliases} aliases`;
-
-    const header =
-      `╔════════════════════════════╗\n` +
-      `║       ✨ *${botName}* ✨\n` +
-      `╠════════════════════════════╣\n` +
-      `║ • *Prefix:* ${prefix}\n` +
-      `║ • *Mode:* ${mode}\n` +
-      `║ • *Uptime:* ${uptime}\n` +
-      `║ • *Status:* Online ✅\n` +
-      `╚════════════════════════════╝\n\n` +
-      `👇 *Press Read More to explore all commands.*\n`;
-
-    const bodyLines = [
-      `📊 *Loaded:* ${loadedText}`,
-      `📋 *Listed:* ${totalListed} unique commands`,
-      ""
-    ];
-
-    for (const section of sections) {
-      bodyLines.push(
-        `${section.title} (${section.cmds.length})`
-      );
-
-      for (const command of section.cmds) {
-        bodyLines.push(`│ ${command}`);
-      }
-
-      bodyLines.push("");
-    }
-
-    bodyLines.push(
-      "━━━━━━━━━━━━━━━━━━━━━━━━",
-      "🪄 *SHAHZAD MD MAGIC WORLD*",
-      "✨ Explore the magic commands.",
-      "",
-      "📢 *OFFICIAL WHATSAPP CHANNEL*",
-      `Channel JID: ${channelJid}`,
-      `Channel Link: ${channelUrl}`,
-      "",
-      `🌐 Powered by ${botName}`,
-      "━━━━━━━━━━━━━━━━━━━━━━━━"
-    );
-
-    const menuText =
-      header + READ_MORE + "\n" + bodyLines.join("\n");
-
-    let sentImage = false;
-
-    if (dpUrl) {
-      try {
         await sock.sendMessage(
           jid,
           {
-            image: { url: dpUrl },
+            image: imageBuffer,
             caption: menuText
           },
           { quoted: msg }
         );
+      } else {
+        console.error(
+          "[MENU] design_02_panel_2.png was not found."
+        );
 
-        sentImage = true;
-      } catch (error) {
-        console.error("[MENU IMAGE ERROR]", error);
+        await sock.sendMessage(
+          jid,
+          { text: menuText },
+          { quoted: msg }
+        );
       }
-    }
+    } catch (error) {
+      console.error("[MENU SEND ERROR]", error?.stack || error);
 
-    if (!sentImage) {
       await sock.sendMessage(
         jid,
         { text: menuText },
         { quoted: msg }
-      );
+      ).catch(() => {});
     }
 
-    // The official channel link and JID are included in the menu text above.
-    // No non-working channel button is sent.
-
-    if (typeof sendVoicePayload === "function") {
-      try {
-        const result = await sendVoicePayload(
-          sock,
-          jid,
-          "menu",
-          msg
-        );
-
-        if (!result) {
-          console.error("[MENU VOICE] Voice was not sent.");
-        }
-      } catch (error) {
-        console.error("[MENU VOICE ERROR]", error);
-      }
-    } else {
-      console.error(
-        "[MENU VOICE] sendVoicePayload is unavailable."
+    // Keep the existing menu voice note.
+    try {
+      const result = await sendVoicePayload(
+        sock,
+        jid,
+        "menu",
+        msg,
+        { ptt: true }
       );
+
+      if (!result?.ok) {
+        console.error(
+          "[MENU VOICE ERROR]",
+          result?.reason || "Voice could not be sent."
+        );
+      }
+    } catch (error) {
+      console.error("[MENU VOICE ERROR]", error?.stack || error);
     }
   }
 };
