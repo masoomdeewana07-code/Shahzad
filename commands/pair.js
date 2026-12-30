@@ -8,8 +8,9 @@ module.exports = {
   name: "pair",
   aliases: ["paircode"],
   category: "account",
-  description: "Create a pairing code for your own WhatsApp number",
+  description: "Pair your own WhatsApp account",
   ownerOnly: false,
+  groupOnly: false,
   cooldownMs: 30000,
 
   async execute(sock, msg, ctx = {}) {
@@ -18,7 +19,7 @@ module.exports = {
       ctx.senderJid ||
       ctx.sender ||
       msg?.key?.participant ||
-      "";
+      chatJid;
 
     if (!chatJid || !senderJid) return;
 
@@ -32,16 +33,16 @@ module.exports = {
 
     const phone = suppliedNumber || senderNumber;
 
-    if (!/^\d{10,15}$/.test(phone) || !/^\d{10,15}$/.test(senderNumber)) {
+    if (!/^\d{10,15}$/.test(senderNumber)) {
       await sock.sendMessage(chatJid, {
-        text: "Unable to verify your WhatsApp number. Use .pair from your own WhatsApp account."
+        text: "Your WhatsApp number could not be verified."
       }, { quoted: msg }).catch(() => {});
       return;
     }
 
     if (phone !== senderNumber) {
       await sock.sendMessage(chatJid, {
-        text: "For account safety, you can only request a pairing code for your own WhatsApp number."
+        text: "For account security, you can only pair your own WhatsApp number."
       }, { quoted: msg }).catch(() => {});
       return;
     }
@@ -65,60 +66,71 @@ module.exports = {
 
     if (!sessionId) {
       await sock.sendMessage(chatJid, {
-        text: "Unable to create a session for this number."
+        text: "Unable to create a valid session."
       }, { quoted: msg }).catch(() => {});
       return;
     }
 
-    if (manager.hasSavedCreds?.(sessionId)) {
+    if (manager.hasSavedCreds(sessionId)) {
       await sock.sendMessage(chatJid, {
-        text: "This number already has a saved session."
+        text: "This number already has a saved WhatsApp session."
+      }, { quoted: msg }).catch(() => {});
+      return;
+    }
+
+    const maxSessions = Number(manager.maxSessions || 0);
+    const stats = manager.getStats?.() || {};
+
+    if (
+      maxSessions > 0 &&
+      Number(stats.activeSessions || 0) >= maxSessions
+    ) {
+      await sock.sendMessage(chatJid, {
+        text: "The bot has reached its configured session capacity. Please try again later."
       }, { quoted: msg }).catch(() => {});
       return;
     }
 
     try {
-      const stats = manager.getStats?.() || {};
-      const maxSessions = Number(manager.maxSessions || 0);
-
-      if (maxSessions && Number(stats.activeSessions || 0) >= maxSessions) {
-        throw new Error("The bot has reached its configured session capacity.");
-      }
-
       const code = await manager.requestPairingCode(
         sessionId,
         phone,
         handlers
       );
 
-      await sock.sendMessage(senderJid, {
+      const privateJid = `${senderNumber}@s.whatsapp.net`;
+
+      await sock.sendMessage(privateJid, {
         text: [
-          "SHAHZAD MD — PAIRING CODE",
+          "✨ SHAHZAD MD — PAIRING CODE",
           "",
           `Number: +${phone}`,
           "",
-          "Your pairing code:",
+          "YOUR PAIRING CODE",
           "```text",
           code,
           "```",
           "",
-          "Open WhatsApp → Linked Devices → Link a Device.",
-          "Enter this code on your own phone.",
-          "Do not share this code with anyone."
+          "1. Open WhatsApp on your phone.",
+          "2. Open Linked Devices.",
+          "3. Select Link a Device.",
+          "4. Enter the pairing code.",
+          "",
+          "Never share this code with anyone."
         ].join("\n")
       });
 
       if (chatJid.endsWith("@g.us")) {
         await sock.sendMessage(chatJid, {
-          text: "Your pairing code has been sent to your private chat."
+          text: "Your pairing code has been sent to your private WhatsApp chat."
         }, { quoted: msg }).catch(() => {});
       }
     } catch (error) {
-      console.error("[PAIR ERROR]", error?.stack || error);
+      console.error("[PAIR COMMAND ERROR]", error?.stack || error);
 
-      await sock.sendMessage(senderJid, {
+      await sock.sendMessage(chatJid, {
         text: `Pairing failed: ${error?.message || "Unknown error"}`
-      }).catch(() => {});
+      }, { quoted: msg }).catch(() => {});
     }
   }
 };
