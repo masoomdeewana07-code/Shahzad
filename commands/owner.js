@@ -1,35 +1,23 @@
 const config = require("../config");
+
 const {
   getPoolForCategory,
   pickRandomItem,
   sendVoiceSafe
 } = require("../lib/voiceHelper");
 
-const DEFAULT_SUPPORT_NUMBER = "03067293211";
-const DEFAULT_CHANNEL_URL =
+const CHANNEL_URL =
   "https://whatsapp.com/channel/0029Vb9kgmeId7nQ2BCcte22";
 
+const SUPPORT_NUMBER = "03067293211";
+
 let lastOwnerVoice = "";
-
-function normalizeDisplayNumber(value) {
-  const raw = String(value || "").trim();
-  if (!raw) return DEFAULT_SUPPORT_NUMBER;
-
-  const digits = raw.replace(/\D/g, "");
-  if (!digits) return DEFAULT_SUPPORT_NUMBER;
-
-  if (digits.startsWith("92") && digits.length === 12) {
-    return `0${digits.slice(2)}`;
-  }
-
-  return digits;
-}
 
 module.exports = {
   name: "owner",
   aliases: ["admin", "creator"],
   category: "owner",
-  description: "Show SHAHZAD MD support contact and owner voice note",
+  description: "Show SHAHZAD MD owner and support information",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx?.jid || msg?.key?.remoteJid;
@@ -40,28 +28,20 @@ module.exports = {
       process.env.OWNER_NAME ||
       "SHAHZAD ZAKHMI";
 
-    // This is the public support contact, not the private personal number.
-    const supportNumber = normalizeDisplayNumber(
-      config.ownerContact ||
-      process.env.OWNER_CONTACT ||
-      DEFAULT_SUPPORT_NUMBER
-    );
-
-    const channelUrl = String(
-      config.channelUrl ||
-      process.env.CHANNEL_URL ||
-      DEFAULT_CHANNEL_URL
-    ).trim();
-
     const text = [
-      `╭━━〔 ${config.botName || "SHAHZAD MD"} SUPPORT 〕━━╮`,
+      "╭━━〔 👑 SHAHZAD MD 〕━━╮",
       "",
-      `Owner: ${ownerName}`,
-      `Support Number: ${supportNumber}`,
-      `Official Channel: ${channelUrl}`,
+      `Bot Name: ${config.botName || "SHAHZAD MD"}`,
+      `Created By: ${ownerName}`,
       "",
-      "For bot setup, errors, or technical support,",
-      "please contact the support number above.",
+      "╭━━〔 OFFICIAL SUPPORT 〕━━╮",
+      `Support: ${SUPPORT_NUMBER}`,
+      "",
+      "╭━━〔 OFFICIAL CHANNEL 〕━━╮",
+      "Follow Shahzad Zakhmi:",
+      CHANNEL_URL,
+      "",
+      "For technical help, contact our support number.",
       "",
       "╰━━━━━━━━━━━━━━━━━━━━╯"
     ].join("\n");
@@ -72,7 +52,7 @@ module.exports = {
       { quoted: msg }
     );
 
-    // Keep the existing .owner voice-note feature enabled.
+    // Preserve the existing owner voice note.
     try {
       const pool = getPoolForCategory("owner");
       const voice = pickRandomItem(pool, lastOwnerVoice);
@@ -89,21 +69,13 @@ module.exports = {
         if (sent) {
           lastOwnerVoice = voice;
         } else {
-          await sock.sendMessage(
-            jid,
-            { text: "The owner voice note could not be sent. Please check the audio file." },
-            { quoted: msg }
-          ).catch(() => {});
+          console.error("[OWNER VOICE] Failed to send owner voice.");
         }
+      } else {
+        console.error("[OWNER VOICE] No owner voice file found.");
       }
     } catch (error) {
       console.error("[OWNER VOICE ERROR]", error?.stack || error);
-
-      await sock.sendMessage(
-        jid,
-        { text: "The owner voice note could not be loaded. Please check the voice settings." },
-        { quoted: msg }
-      ).catch(() => {});
     }
   }
 };
