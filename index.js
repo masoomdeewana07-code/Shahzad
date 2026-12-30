@@ -1,4 +1,3 @@
-
 const fs = require("fs");
 const path = require("path");
 const config = require("./config");
@@ -366,6 +365,9 @@ async function startBot(options = {}) {
       }
     };
 
+    runtime.sessionManager = sessionManager;
+    runtime.handlers = handlers;
+
     try {
       if (
         typeof sessionManager.restoreSavedSessions === "function"
@@ -419,7 +421,6 @@ async function main() {
     commandCount: 0
   };
 
-  // Website starts before WhatsApp session restoration.
   await startHttpServer(stateRef);
 
   console.log("[MAIN] Website server started.");
