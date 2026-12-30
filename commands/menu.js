@@ -81,11 +81,14 @@ function formatUptimeShort(sec = process.uptime()) {
 
 function isCommandAvailable(registry, name) {
   if (!registry) return true;
+
   const key = String(name || "").toLowerCase();
+
   if (registry.commands instanceof Map && registry.commands.has(key)) return true;
   if (registry.aliases instanceof Map && registry.aliases.has(key)) return true;
   if (registry.lookup instanceof Map && registry.lookup.has(key)) return true;
   if (registry instanceof Map && registry.has(key)) return true;
+
   return false;
 }
 
@@ -215,6 +218,7 @@ function buildSections(prefix, registry) {
       section.cmds.map(command => String(command).toLowerCase())
     )
   );
+
   const seen = new Set();
 
   if (registry?.commands instanceof Map) {
@@ -238,6 +242,7 @@ function buildSections(prefix, registry) {
       .filter(command => {
         if (!command || seen.has(command)) return false;
         if (!isCommandAvailable(registry, command)) return false;
+
         seen.add(command);
         return true;
       })
@@ -274,6 +279,11 @@ module.exports = {
       process.env.CHANNEL_URL ||
       config.channelUrl ||
       DEFAULT_CHANNEL_URL;
+
+    const channelJid =
+      process.env.CHANNEL_JID ||
+      config.channelJid ||
+      "120363412390960714@newsletter";
 
     const dpUrl =
       process.env.MENU_DP_URL ||
@@ -329,7 +339,8 @@ module.exports = {
       "✨ Explore the magic commands.",
       "",
       "📢 *OFFICIAL WHATSAPP CHANNEL*",
-      channelUrl,
+      `Channel JID: ${channelJid}`,
+      `Channel Link: ${channelUrl}`,
       "",
       `🌐 Powered by ${botName}`,
       "━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -365,32 +376,8 @@ module.exports = {
       );
     }
 
-    try {
-      await sock.sendMessage(
-        jid,
-        {
-          text: "📢 Follow the official SHAHZAD MD WhatsApp channel.",
-          footer: botName,
-          templateButtons: [
-            {
-              index: 1,
-              urlButton: {
-                displayText: "OPEN OFFICIAL CHANNEL",
-                url: channelUrl
-              }
-            }
-          ]
-        },
-        { quoted: msg }
-      );
-    } catch (error) {
-      console.error("[MENU CHANNEL BUTTON ERROR]", error?.message || error);
-      await sock.sendMessage(
-        jid,
-        { text: `📢 Official Channel: ${channelUrl}` },
-        { quoted: msg }
-      ).catch(() => {});
-    }
+    // The official channel link and JID are included in the menu text above.
+    // No non-working channel button is sent.
 
     if (typeof sendVoicePayload === "function") {
       try {
