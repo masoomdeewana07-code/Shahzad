@@ -296,7 +296,6 @@ function writeSettingsDb(data) {
 }
 
 function readCurrentMode(fallbackMode) {
-  // Use modeStore as the single source of truth.
   if (typeof modeStore.getMode === "function") {
     return modeStore.getMode();
   }
@@ -405,8 +404,7 @@ function normalizeCommandAndArgs(withoutPrefix) {
   }
 
   const [rawName, ...args] = withoutPrefix.split(/\s+/);
-  const rawLower = (rawName || "").toLowerCase();
-  const cmdName = COMMAND_ALIAS_MAP[rawLower] || rawLower;
+  const cmdName = (rawName || "").toLowerCase();
 
   return { cmdName, args };
 }
@@ -584,9 +582,6 @@ async function handleMessage(
     runtime.mode = currentMode;
   }
 
-  // IMPORTANT:
-  // In PRIVATE mode, ignore every message from non-owners.
-  // This happens before command parsing and automatic reactions.
   if (currentMode === "private" && !owner) {
     return;
   }
@@ -613,7 +608,15 @@ async function handleMessage(
   const command = resolveCommand(commands, cmdName);
 
   if (!command) return;
-  if (command.ownerOnly && !owner) return;
+
+  if (command.ownerOnly && !owner) {
+    await sock.sendMessage(
+      jid,
+      { text: "This command is restricted to the bot owner." },
+      { quoted: msg }
+    ).catch(() => {});
+    return;
+  }
 
   const isGroup = jid.endsWith("@g.us");
 
@@ -627,8 +630,6 @@ async function handleMessage(
     return;
   }
 
-  // Keep per-command restrictions from botControl.
-  // Global private mode is already enforced above.
   if (
     botControl &&
     typeof botControl.isCommandAllowed === "function"
