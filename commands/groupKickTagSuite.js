@@ -3,7 +3,10 @@ const sleep = ms =>
   new Promise(resolve => setTimeout(resolve, ms));
 
 function normalizeJid(jid = "") {
-  return String(jid).split(":")[0].split("@")[0];
+  return String(jid || "")
+    .split(":")[0]
+    .split("@")[0]
+    .replace(/\D/g, "");
 }
 
 function sameUser(a = "", b = "") {
@@ -70,7 +73,6 @@ module.exports = {
   ],
 
   category: "group",
-
   description: "Group tagging, admin listing and member moderation",
 
   async execute(sock, msg, ctx = {}) {
@@ -89,7 +91,7 @@ module.exports = {
       );
 
     if (!jid.endsWith("@g.us")) {
-      return send("❌ This command works only in WhatsApp groups.");
+      return send("This command works only in WhatsApp groups.");
     }
 
     const cmd = String(
@@ -103,20 +105,22 @@ module.exports = {
         ? meta.participants
         : [];
 
-      const botId = sock.user?.id || sock.user?.lid || "";
+      const botIds = [
+        sock.user?.id,
+        sock.user?.lid
+      ].filter(Boolean);
 
       const sender =
         ctx.senderJid ||
         msg?.key?.participant ||
-        msg?.key?.remoteJid ||
         "";
 
-      const botParticipant = participants.find(
-        p => sameUser(p.id, botId)
+      const botParticipant = participants.find(p =>
+        botIds.some(id => sameUser(p.id, id))
       );
 
-      const senderParticipant = participants.find(
-        p => sameUser(p.id, sender)
+      const senderParticipant = participants.find(p =>
+        sameUser(p.id, sender)
       );
 
       const botIsAdmin = isAdmin(botParticipant);
@@ -124,16 +128,14 @@ module.exports = {
 
       const groupOwner = meta.owner || meta.subjectOwner || "";
 
-      // KICK ALL SAFETY
-      // Bulk removal is intentionally disabled.
       if (cmd === "kickall") {
         return send(
-          "⚠️ Bulk group removal is disabled.\n\n" +
+          "Bulk group removal is disabled.\n\n" +
           "Use `.kick @user` to remove an individual member."
         );
       }
 
-      // TAG ALL MEMBERS
+      // TAG ALL
       if ([
         "tagall",
         "tagallnum",
@@ -142,7 +144,7 @@ module.exports = {
         "mentionall"
       ].includes(cmd)) {
         if (!senderIsAdmin) {
-          return send("❌ Only group admins can use Tag All.");
+          return send("Only group admins can use Tag All.");
         }
 
         const members = participants
@@ -165,12 +167,12 @@ module.exports = {
           );
 
           const header = i === 0
-            ? `📢 *SHAHZAD MD TAG ALL*\n` +
-              `👥 Group: ${meta.subject || "Group"}\n` +
-              `👤 Members: ${members.length}\n` +
-              (note ? `📝 Note: ${note}\n` : "") +
+            ? `SHAHZAD MD TAG ALL\n` +
+              `Group: ${meta.subject || "Group"}\n` +
+              `Members: ${members.length}\n` +
+              (note ? `Note: ${note}\n` : "") +
               "\n"
-            : "📢 *TAG ALL — CONTINUED*\n\n";
+            : "TAG ALL — CONTINUED\n\n";
 
           await sendMentions(
             header + lines.join("\n"),
@@ -205,8 +207,7 @@ module.exports = {
           );
 
           await sendMentions(
-            `🛡️ *SHAHZAD MD GROUP ADMINS*\n\n` +
-            lines.join("\n"),
+            `SHAHZAD MD GROUP ADMINS\n\n${lines.join("\n")}`,
             mentions
           );
 
@@ -218,61 +219,63 @@ module.exports = {
         return;
       }
 
-      // REMOVAL COMMANDS REQUIRE GROUP ADMIN
-      if (!senderIsAdmin) {
-        return send("❌ Only group admins can remove members.");
-      }
-
-      if (!botIsAdmin) {
-        return send("❌ Please make SHAHZAD MD a group admin first.");
-      }
-
-      const target = extractTarget(msg, ctx);
-
-      if (!target) {
-        return send(
-          "❌ Please reply to a member's message or mention them.\n\n" +
-          "Example: `.kick @user`"
-        );
-      }
-
-      if (sameUser(target, botId)) {
-        return send("❌ The bot cannot remove itself.");
-      }
-
-      if (sameUser(target, groupOwner)) {
-        return send("❌ The group owner cannot be removed.");
-      }
-
-      const targetParticipant = participants.find(
-        p => sameUser(p.id, target)
-      );
-
-      if (!targetParticipant) {
-        return send("❌ This member is not in the group.");
-      }
-
-      if (isAdmin(targetParticipant)) {
-        return send(
-          "❌ This member is a group admin. " +
-          "Their admin role must be changed by the group owner first."
-        );
-      }
-
-      if (![
+      const removalCommands = [
         "k",
         "kick",
         "remove",
         "rk",
         "kickwarn",
         "ghostkick"
-      ].includes(cmd)) {
-        return send("❌ Unknown group command.");
+      ];
+
+      if (!removalCommands.includes(cmd)) {
+        return send("Unknown group command.");
+      }
+
+      if (!senderIsAdmin) {
+        return send("Only group admins can remove members.");
+      }
+
+      if (!botIsAdmin) {
+        return send("Please make SHAHZAD MD a group admin first.");
+      }
+
+      const target = extractTarget(msg, ctx);
+
+      if (!target) {
+        return send(
+          "Please reply to a member's message or mention them.\n\n" +
+          "Example: `.kick @user`"
+        );
+      }
+
+      if (sameUser(target, botIds[0]) ||
+          botIds.some(id => sameUser(target, id))) {
+        return send("The bot cannot remove itself.");
+      }
+
+      if (sameUser(target, groupOwner)) {
+        return send("The group owner cannot be removed.");
+      }
+
+      const targetParticipant = participants.find(p =>
+        sameUser(p.id, target)
+      );
+
+      if (!targetParticipant) {
+        return send("This member is not in the group.");
+      }
+
+      if (isAdmin(targetParticipant)) {
+        return send(
+          "This member is a group admin. " +
+          "Their admin role must be changed by the group owner first."
+        );
       }
 
       if (cmd === "kickwarn") {
         await sendMentions(
-          `⚠️ Warning: @${normalizeJid(target)} has received a group warning.`,
+          `Warning: @${normalizeJid(targetParticipant.id)} has received a group warning.`,
           [targetParticipant.id]
         );
 
@@ -287,7 +290,7 @@ module.exports = {
 
       if (cmd !== "ghostkick") {
         await sendMentions(
-          `✅ @${normalizeJid(targetParticipant.id)} was removed from the group.`,
+          `@${normalizeJid(targetParticipant.id)} was removed from the group.`,
           [targetParticipant.id]
         );
       }
@@ -295,12 +298,9 @@ module.exports = {
     } catch (error) {
       console.error("[GROUP KICK TAG SUITE ERROR]", error);
 
-      try {
-        await send(
-          "❌ Group command failed.\n" +
-          "Check bot permissions, group connection and try again."
-        );
-      } catch {}
+      await send(
+        "Group command failed. Check bot permissions and group connection."
+      ).catch(() => {});
     }
   }
 };
