@@ -1,5 +1,11 @@
+const {
+  loadStore,
+  saveStore
+} = require("../lib/groupGuard");
 
-const { loadStore, saveStore } = require("../lib/groupGuard");
+const {
+  getScopeKey
+} = require("../lib/antiLink");
 
 function normalizeId(jid = "") {
   return String(jid || "")
@@ -48,6 +54,7 @@ async function requireBotAdmin(sock, jid, msg) {
     );
 
     if (botAdmin) return true;
+
   } catch (error) {
     console.error("[GROUP BOT ADMIN ERROR]", error);
   }
@@ -55,7 +62,7 @@ async function requireBotAdmin(sock, jid, msg) {
   await sock.sendMessage(
     jid,
     {
-      text: "❌ Permission denied. Please make SHAHZAD MD a group admin first."
+      text: "Permission denied. Please make SHAHZAD MD a group admin first."
     },
     { quoted: msg }
   );
@@ -81,13 +88,16 @@ async function requireSenderAdmin(sock, jid, msg, ctx) {
       );
 
     if (allowed) return meta;
+
   } catch (error) {
     console.error("[GROUP SENDER ADMIN ERROR]", error);
   }
 
   await sock.sendMessage(
     jid,
-    { text: "❌ Permission denied. Only group admins can use this command." },
+    {
+      text: "Permission denied. Only group admins can use this command."
+    },
     { quoted: msg }
   );
 
@@ -98,11 +108,18 @@ module.exports = {
   name: "antilink",
 
   aliases: [
-    "link", "warn", "unwarn", "warns",
-    "ban", "kick", "unban",
-    "promote", "demote",
-    "open", "close", "glink", "revoke",
-    "hidetag", "tagall", "report"
+    "warn",
+    "unwarn",
+    "warns",
+    "ban",
+    "unban",
+    "promote",
+    "demote",
+    "open",
+    "close",
+    "glink",
+    "revoke",
+    "hidetag"
   ],
 
   ownerOnly: false,
@@ -113,60 +130,127 @@ module.exports = {
     const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid) return;
 
-    const cmd = String(ctx.commandName || "antilink")
-      .toLowerCase()
-      .replace(/^\./, "");
+    const cmd = String(
+      ctx.commandName || "antilink"
+    ).toLowerCase().replace(/^\./, "");
 
     const argsText = String(
-      ctx.argsText || (ctx.args || []).join(" ") || ""
+      ctx.argsText ||
+      (ctx.args || []).join(" ") ||
+      ""
     ).trim();
 
     if (!jid.endsWith("@g.us")) {
       return sock.sendMessage(
         jid,
-        { text: "❌ This command can only be used inside groups." },
+        {
+          text: "This command can only be used inside groups."
+        },
         { quoted: msg }
       );
     }
 
     try {
       const store = loadStore() || {};
+
       store.antilink ||= {};
       store.warns ||= {};
+      store.warnings ||= {};
 
       // Anti-link settings
-      if (cmd === "antilink" || cmd === "link") {
-        const meta = await requireSenderAdmin(sock, jid, msg, ctx);
+      if (cmd === "antilink") {
+        const meta = await requireSenderAdmin(
+          sock,
+          jid,
+          msg,
+          ctx
+        );
+
         if (!meta) return;
 
-        const mode = argsText.toLowerCase();
+        const scope = getScopeKey(
+          ctx.sessionId,
+          jid
+        );
 
-        if (mode === "on" || mode === "off") {
-          store.antilink[jid] = mode === "on";
-          await saveStore(store);
+        const action = argsText.toLowerCase();
+        const enabled = Boolean(store.antilink[scope]);
+
+        if (
+          action === "on" &&
+          !(await requireBotAdmin(sock, jid, msg))
+        ) {
+          return;
+        }
+
+        if (action === "status" || !action) {
+          const warningCount = Object.keys(store.warnings)
+            .filter(key => key.startsWith(`${scope}:`))
+            .length;
 
           return sock.sendMessage(
             jid,
             {
-              text: mode === "on"
-                ? "✅ Anti-Link protection enabled."
-                : "🛑 Anti-Link protection disabled."
+              text:
+                `Anti-link: ${enabled ? "ON" : "OFF"}\n` +
+                `Warning records: ${warningCount}\n` +
+                "Usage: .antilink on/off/status/reset"
             },
             { quoted: msg }
           );
         }
 
+        if (action === "reset") {
+          for (const key of Object.keys(store.warnings)) {
+            if (key.startsWith(`${scope}:`)) {
+              delete store.warnings[key];
+            }
+          }
+
+          await saveStore(store);
+
+          return sock.sendMessage(
+            jid,
+            {
+              text: "Anti-link warning records for this session have been reset."
+            },
+            { quoted: msg }
+          );
+        }
+
+        if (action !== "on" && action !== "off") {
+          return sock.sendMessage(
+            jid,
+            {
+              text: "Usage: .antilink on/off/status/reset"
+            },
+            { quoted: msg }
+          );
+        }
+
+        store.antilink[scope] = action === "on";
+
+        await saveStore(store);
+
         return sock.sendMessage(
           jid,
           {
-            text: `Anti-Link Status: *${store.antilink[jid] ? "ON" : "OFF"}*\nUsage: .antilink on/off`
+            text: action === "on"
+              ? "Anti-link protection is enabled for this session and group."
+              : "Anti-link protection is disabled for this session and group."
           },
           { quoted: msg }
         );
       }
 
-      // All remaining commands require sender admin
-      const meta = await requireSenderAdmin(sock, jid, msg, ctx);
+      // Other group commands require sender admin
+      const meta = await requireSenderAdmin(
+        sock,
+        jid,
+        msg,
+        ctx
+      );
+
       if (!meta) return;
 
       // Open / Close group
@@ -175,15 +259,17 @@ module.exports = {
 
         await sock.groupSettingUpdate(
           jid,
-          cmd === "open" ? "not_announcement" : "announcement"
+          cmd === "open"
+            ? "not_announcement"
+            : "announcement"
         );
 
         return sock.sendMessage(
           jid,
           {
             text: cmd === "open"
-              ? "🔓 Group is now open for all members."
-              : "🔒 Group is now admin-only."
+              ? "Group is now open for all members."
+              : "Group is now admin-only."
           },
           { quoted: msg }
         );
@@ -197,7 +283,9 @@ module.exports = {
 
         return sock.sendMessage(
           jid,
-          { text: `🔗 Group Invite Link:\nhttps://chat.whatsapp.com/${code}` },
+          {
+            text: `GROUP INVITE LINK:\nhttps://chat.whatsapp.com/${code}`
+          },
           { quoted: msg }
         );
       }
@@ -210,54 +298,22 @@ module.exports = {
 
         return sock.sendMessage(
           jid,
-          { text: `♻️ New Group Invite Link:\nhttps://chat.whatsapp.com/${code}` },
-          { quoted: msg }
-        );
-      }
-
-      // Tag all members
-      if (cmd === "tagall" || cmd === "hidetag") {
-        const mentions = (meta.participants || []).map(p => p.id);
-
-        if (cmd === "hidetag") {
-          return sock.sendMessage(
-            jid,
-            {
-              text: argsText || "📢",
-              mentions
-            },
-            { quoted: msg }
-          );
-        }
-
-        const lines = mentions.map(
-          (user, index) => `${index + 1}. @${user.split("@")[0]}`
-        );
-
-        return sock.sendMessage(
-          jid,
           {
-            text: `${argsText ? argsText + "\n\n" : ""}${lines.join("\n")}`,
-            mentions
+            text: `NEW GROUP INVITE LINK:\nhttps://chat.whatsapp.com/${code}`
           },
           { quoted: msg }
         );
       }
 
-      // Report to group admins
-      if (cmd === "report") {
-        const admins = (meta.participants || [])
-          .filter(isAdmin)
-          .map(p => p.id);
+      // Hide tag
+      if (cmd === "hidetag") {
+        const mentions = (meta.participants || []).map(p => p.id);
 
         return sock.sendMessage(
           jid,
           {
-            text:
-              `🚨 *GROUP REPORT*\n\n` +
-              `${argsText || "Admins, please check the group."}\n\n` +
-              `Admins: ${admins.map(a => "@" + a.split("@")[0]).join(" ")}`,
-            mentions: admins
+            text: argsText || "Announcement",
+            mentions
           },
           { quoted: msg }
         );
@@ -265,8 +321,9 @@ module.exports = {
 
       // Show warning list
       if (cmd === "warns") {
-        const entries = Object.entries(store.warns[jid] || {})
-          .filter(([, count]) => Number(count) > 0);
+        const entries = Object.entries(
+          store.warns[jid] || {}
+        ).filter(([, count]) => Number(count) > 0);
 
         const lines = entries.map(
           ([user, count], index) =>
@@ -277,8 +334,12 @@ module.exports = {
           jid,
           {
             text:
-              `⚠️ *GROUP WARNINGS*\n\n` +
-              (lines.length ? lines.join("\n") : "No active warnings in this group."),
+              `GROUP WARNINGS\n\n` +
+              (
+                lines.length
+                  ? lines.join("\n")
+                  : "No active warnings in this group."
+              ),
             mentions: entries.map(([user]) => user)
           },
           { quoted: msg }
@@ -292,7 +353,7 @@ module.exports = {
         return sock.sendMessage(
           jid,
           {
-            text: "❌ Please mention a group member or reply to their message."
+            text: "Please mention a group member or reply to their message."
           },
           { quoted: msg }
         );
@@ -307,7 +368,9 @@ module.exports = {
       if (!participant) {
         return sock.sendMessage(
           jid,
-          { text: "❌ This member is not in the group." },
+          {
+            text: "This member is not in the group."
+          },
           { quoted: msg }
         );
       }
@@ -319,10 +382,15 @@ module.exports = {
         sock?.user?.lid
       ].map(normalizeId);
 
-      if (targetId === ownerId || botIds.includes(targetId)) {
+      if (
+        targetId === ownerId ||
+        botIds.includes(targetId)
+      ) {
         return sock.sendMessage(
           jid,
-          { text: "❌ This action cannot be performed on the group owner or bot." },
+          {
+            text: "This action cannot be performed on the group owner or bot."
+          },
           { quoted: msg }
         );
       }
@@ -331,7 +399,9 @@ module.exports = {
       if (cmd === "warn" || cmd === "unwarn") {
         store.warns[jid] ||= {};
 
-        const current = Number(store.warns[jid][target] || 0);
+        const current = Number(
+          store.warns[jid][target] || 0
+        );
 
         store.warns[jid][target] = cmd === "warn"
           ? current + 1
@@ -343,8 +413,8 @@ module.exports = {
           jid,
           {
             text: cmd === "warn"
-              ? `⚠️ @${target.split("@")[0]} received a warning. Total warnings: ${store.warns[jid][target]}`
-              : `✅ Warning count reduced for @${target.split("@")[0]}. Current warnings: ${store.warns[jid][target]}`,
+              ? `@${target.split("@")[0]} received a warning. Total warnings: ${store.warns[jid][target]}`
+              : `Warning count reduced for @${target.split("@")[0]}. Current warnings: ${store.warns[jid][target]}`,
             mentions: [target]
           },
           { quoted: msg }
@@ -356,16 +426,18 @@ module.exports = {
         return sock.sendMessage(
           jid,
           {
-            text: "ℹ️ WhatsApp does not provide a direct unban action here. Invite the member again using the group invite link."
+            text: "WhatsApp does not provide a direct unban action here. Invite the member again using the group invite link."
           },
           { quoted: msg }
         );
       }
 
-      if (!["kick", "ban", "promote", "demote"].includes(cmd)) {
+      if (!["ban", "promote", "demote"].includes(cmd)) {
         return sock.sendMessage(
           jid,
-          { text: "❌ Unknown or unsupported group command." },
+          {
+            text: "Unknown or unsupported group command."
+          },
           { quoted: msg }
         );
       }
@@ -375,18 +447,19 @@ module.exports = {
       if (cmd === "promote" && isAdmin(participant)) {
         return sock.sendMessage(
           jid,
-          { text: "❌ This member is already an admin." },
+          {
+            text: "This member is already an admin."
+          },
           { quoted: msg }
         );
       }
 
-      if (
-        (cmd === "kick" || cmd === "ban") &&
-        isAdmin(participant)
-      ) {
+      if (cmd === "ban" && isAdmin(participant)) {
         return sock.sendMessage(
           jid,
-          { text: "❌ Admin members cannot be removed with this command." },
+          {
+            text: "Admin members cannot be removed with this command."
+          },
           { quoted: msg }
         );
       }
@@ -394,7 +467,9 @@ module.exports = {
       if (cmd === "demote" && !isAdmin(participant)) {
         return sock.sendMessage(
           jid,
-          { text: "❌ This member is not an admin." },
+          {
+            text: "This member is not an admin."
+          },
           { quoted: msg }
         );
       }
@@ -402,26 +477,34 @@ module.exports = {
       if (cmd === "demote" && targetId === ownerId) {
         return sock.sendMessage(
           jid,
-          { text: "❌ The group owner cannot be demoted." },
+          {
+            text: "The group owner cannot be demoted."
+          },
           { quoted: msg }
         );
       }
 
       const action =
-        cmd === "promote" ? "promote" :
-        cmd === "demote" ? "demote" :
-        "remove";
+        cmd === "promote"
+          ? "promote"
+          : cmd === "demote"
+            ? "demote"
+            : "remove";
 
-      await sock.groupParticipantsUpdate(jid, [target], action);
+      await sock.groupParticipantsUpdate(
+        jid,
+        [target],
+        action
+      );
 
       return sock.sendMessage(
         jid,
         {
           text: cmd === "promote"
-            ? `✅ @${target.split("@")[0]} has been promoted to admin.`
+            ? `@${target.split("@")[0]} has been promoted to admin.`
             : cmd === "demote"
-              ? `✅ @${target.split("@")[0]} has been demoted.`
-              : `✅ @${target.split("@")[0]} has been removed from the group.`,
+              ? `@${target.split("@")[0]} has been demoted.`
+              : `@${target.split("@")[0]} has been removed from the group.`,
           mentions: [target]
         },
         { quoted: msg }
@@ -434,9 +517,9 @@ module.exports = {
         jid,
         {
           text:
-            `❌ Command failed.\n` +
+            `Command failed.\n` +
             `Error: ${String(error?.message || error).slice(0, 400)}\n\n` +
-            `Please check the bot logs if the problem continues.`
+            "Please check the bot logs if the problem continues."
         },
         { quoted: msg }
       ).catch(() => {});
