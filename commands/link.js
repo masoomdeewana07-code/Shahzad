@@ -1,3 +1,4 @@
+
 const {
   loadStore,
   saveStore
@@ -86,19 +87,25 @@ module.exports = {
       const scope = getScopeKey(ctx.sessionId, jid);
       const warningPrefix = `${scope}:`;
 
+      // Anti-link is enabled by default unless explicitly disabled.
+      const enabled = store.antilink[scope] !== false;
+
       if (!["on", "off", "status", "reset"].includes(action)) {
-        const enabled = Boolean(store.antilink[scope]);
+        const count = Object.keys(store.warnings)
+          .filter(key => key.startsWith(warningPrefix))
+          .length;
 
         await sock.sendMessage(
           jid,
           {
             text:
-              `Anti-link: ${enabled ? "ON" : "OFF"}\n\n` +
+              `Anti-link: ${enabled ? "ON" : "OFF"}\n` +
+              `Warning records: ${count}\n\n` +
               "Commands:\n" +
               ".link on - Enable protection\n" +
               ".link off - Disable protection\n" +
               ".link status - Check protection status\n" +
-              ".link reset - Reset this session's warning records"
+              ".link reset - Reset warning records"
           },
           { quoted: msg }
         );
@@ -125,7 +132,7 @@ module.exports = {
           jid,
           {
             text:
-              `Anti-link: ${store.antilink[scope] ? "ON" : "OFF"}\n` +
+              `Anti-link: ${enabled ? "ON" : "OFF"}\n` +
               `Warning records: ${count}\n` +
               "First violation: Delete link + warning\n" +
               "Second violation: Delete link + warning\n" +
@@ -148,7 +155,7 @@ module.exports = {
         await sock.sendMessage(
           jid,
           {
-            text: "Anti-link warning records for this bot session have been reset."
+            text: "Anti-link warning records for this group have been reset."
           },
           { quoted: msg }
         );
@@ -163,7 +170,7 @@ module.exports = {
         jid,
         {
           text: action === "on"
-            ? "Anti-link enabled. Links from non-admin members will be deleted and warnings will be counted. The third violation triggers a removal attempt."
+            ? "Anti-link enabled. Links from non-admin members will be deleted and warnings will be counted."
             : "Anti-link disabled. Automatic link protection is now off."
         },
         { quoted: msg }
