@@ -17,12 +17,11 @@ function deriveOpaqueSessionId(phone) {
   return sanitizeSessionId(`s_${digest}`);
 }
 
-function allowRate(key) {
+function allowRate(key, limit = config.phonePairLimit || 5) {
   const now = Date.now();
   const windowMs = Number(config.rateLimitWindowMs || 900000);
-  const maxHits = Number(config.phonePairLimit || 5);
   const valid = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
-  if (valid.length >= maxHits) return false;
+  if (valid.length >= Number(limit)) return false;
   valid.push(now);
   rateBuckets.set(key, valid);
   return true;
@@ -41,7 +40,7 @@ router.post("/", async (req, res) => {
   }
 
   const phone = normalizePhone(req.body?.phone || "");
-  if (!/^\d{10,15}$/.test(phone)) {
+  if (!/^\d{8,15}$/.test(phone)) {
     return res.status(400).json({
       ok: false,
       state: "failed",
@@ -50,7 +49,10 @@ router.post("/", async (req, res) => {
   }
 
   const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
-  if (!allowRate(`${clientIp}:${phone}`)) {
+  if (
+    !allowRate(`ip:${clientIp}`, config.rateLimitMax || 30) ||
+    !allowRate(`phone:${phone}`, config.phonePairLimit || 5)
+  ) {
     return res.status(429).json({
       ok: false,
       state: "failed",
@@ -63,6 +65,17 @@ router.post("/", async (req, res) => {
     sessionId = deriveOpaqueSessionId(phone);
   } catch (err) {
     return res.status(500).json({ ok: false, error: err.message });
+  }
+
+  // Never overwrite or reconnect an already registered account during a new
+  // public pairing request. Existing owner and user sessions remain untouched.
+  if (sm.hasSavedCreds?.(sessionId)) {
+    return res.status(409).json({
+      ok: false,
+      sessionId,
+      state: "already_linked",
+      error: "This WhatsApp number already has a saved session."
+    });
   }
 
   if (activeRequests.has(sessionId)) {
