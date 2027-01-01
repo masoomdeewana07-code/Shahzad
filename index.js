@@ -2,8 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const config = require("./config");
 const modeStore = require("./lib/modeStore");
-const { handleDeleteUpdate } = require("./lib/antiDelete");
 const { handleGroupUpdate } = require("./handlers/group");
+const { handleAntiDeleteUpdate } = require("./handlers/antiDelete");
 
 const {
   SessionManager,
@@ -616,24 +616,14 @@ async function startBot(options = {}) {
         ) {
           sock.__shahzadGroupEventsAttached = true;
 
-          sock.ev.on("messages.update", async (updates) => {
-            const list = Array.isArray(updates) ? updates : [updates];
-            for (const update of list) {
-              try {
-                await handleDeleteUpdate(sock, sessionId, update);
-              } catch (err) {
-                console.error("[ANTI-DELETE EVENT ERROR]", err?.message || err);
-              }
-            }
-          });
-
           sock.ev.on(
             "group-participants.update",
             async (update) => {
               try {
                 await handleGroupUpdate(
                   sock,
-                  update
+                  update,
+                  sessionId
                 );
               } catch (err) {
                 console.error(
@@ -643,6 +633,24 @@ async function startBot(options = {}) {
               }
             }
           );
+        }
+
+        if (
+          sock?.ev &&
+          !sock.__shahzadAntiDeleteAttached
+        ) {
+          sock.__shahzadAntiDeleteAttached = true;
+
+          sock.ev.on("messages.update", async (updates) => {
+            try {
+              await handleAntiDeleteUpdate(sock, updates);
+            } catch (err) {
+              console.error(
+                "[ANTIDELETE UPDATE ERROR]",
+                err?.message || err
+              );
+            }
+          });
         }
       },
 
