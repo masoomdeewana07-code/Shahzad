@@ -224,7 +224,7 @@ function buildSections(prefix, registry) {
     {
       title: "⛔ BAN & GUARD SUITE",
       cmds: [
-        "antidelete", "ban", "unban", "banlist", "clearbans",
+        "ban", "unban", "banlist", "clearbans",
         "checkban", "gban", "globalban",
         "unglobalban", "gbanlist", "bangroup",
         "ungroup", "bannedgroups"
@@ -243,7 +243,7 @@ function buildSections(prefix, registry) {
         "link", "warn", "unwarn", "warns",
         "promote", "demote", "open", "close",
         "glink", "revoke", "hidetag", "report",
-        "welcome", "goodbye", "setdesc",
+        "welcome", "goodbye", "antidelete", "setdesc",
         "setsubject", "tagadmin"
       ]
     },
