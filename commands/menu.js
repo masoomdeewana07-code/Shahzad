@@ -195,10 +195,6 @@ function buildSections(prefix, registry) {
       ]
     },
     {
-      title: "🔓 VIEW ONCE",
-      cmds: ["vv"]
-    },
-    {
       title: "🎵 AUDIO, VIDEO & MOVIES",
       cmds: ["play", "video", "movie", "yts"]
     },
@@ -228,7 +224,7 @@ function buildSections(prefix, registry) {
     {
       title: "⛔ BAN & GUARD SUITE",
       cmds: [
-        "ban", "unban", "banlist", "clearbans",
+        "antidelete", "ban", "unban", "banlist", "clearbans",
         "checkban", "gban", "globalban",
         "unglobalban", "gbanlist", "bangroup",
         "ungroup", "bannedgroups"
