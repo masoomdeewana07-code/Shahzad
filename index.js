@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const config = require("./config");
 const modeStore = require("./lib/modeStore");
+const { handleDeleteUpdate } = require("./lib/antiDelete");
 const { handleGroupUpdate } = require("./handlers/group");
 
 const {
@@ -614,6 +615,17 @@ async function startBot(options = {}) {
           !sock.__shahzadGroupEventsAttached
         ) {
           sock.__shahzadGroupEventsAttached = true;
+
+          sock.ev.on("messages.update", async (updates) => {
+            const list = Array.isArray(updates) ? updates : [updates];
+            for (const update of list) {
+              try {
+                await handleDeleteUpdate(sock, sessionId, update);
+              } catch (err) {
+                console.error("[ANTI-DELETE EVENT ERROR]", err?.message || err);
+              }
+            }
+          });
 
           sock.ev.on(
             "group-participants.update",
