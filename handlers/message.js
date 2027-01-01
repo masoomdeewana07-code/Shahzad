@@ -78,10 +78,20 @@ const DEFAULT_COMMAND_EMOJIS = {
   tomp3: "🎧", tt: "🎵", tts: "🗣️",
   unban: "✅", unglobalban: "✅", ungroup: "✅",
   unwarn: "✅", video: "🎬", videoaudio: "🎧",
-  viewonce: "🔓", voice: "🎙️", vv: "🔓",
+  voice: "🎙️",
   warn: "⚠️", warns: "⚠️", wipegroup: "💥",
   yt: "▶️", ytmp4: "🎬", yts: "🔎",
-  ytsearch: "🔎"
+  ytsearch: "🔎",
+  addvoice: "🎙️", audioconvert: "🎧", bug: "🐞",
+  delvoice: "🗑️", freepack: "🎁", "8ball": "🎱",
+  coin: "🪙", rules: "📜", jid: "🆔", link: "🔗",
+  listvoice: "🎙️", love: "💖", movie: "🎬",
+  ctrl: "🎛️", repair: "🔧", pair: "🔑",
+  ssticker: "🔊", upper: "🔠", tomp3: "🎧",
+  calc: "🧮", tts: "🗣️", update: "🔄",
+  time: "🕒", vv: "🛡️", welcome: "🌸",
+  yts: "🔎", antidelete: "🛡️", antidel: "🛡️",
+  deletedalert: "🛡️"
 };
 
 const COMMAND_ALIAS_MAP = {
@@ -106,9 +116,6 @@ const COMMAND_ALIAS_MAP = {
   audiosticker: "tomp3",
   videoaudio: "tomp3",
   aconv: "audioconvert",
-  viewonce: "vv",
-  rvo: "vv",
-  open: "vv",
   song: "play",
   playaudio: "play",
   audio: "play",
@@ -442,12 +449,17 @@ function pickCommandEmoji(cmdName, command, reactCfg) {
     return reactCfg.emoji || "⚡";
   }
 
-  if (reactCfg.customMap && reactCfg.customMap[cmdName]) {
-    return reactCfg.customMap[cmdName];
-  }
+  const primaryName = String(command?.name || cmdName || "").toLowerCase();
+  const customMap = reactCfg.customMap || {};
+
+  if (customMap[cmdName]) return customMap[cmdName];
+  if (customMap[primaryName]) return customMap[primaryName];
 
   if (DEFAULT_COMMAND_EMOJIS[cmdName]) {
     return DEFAULT_COMMAND_EMOJIS[cmdName];
+  }
+  if (DEFAULT_COMMAND_EMOJIS[primaryName]) {
+    return DEFAULT_COMMAND_EMOJIS[primaryName];
   }
 
   const category = (command?.category || "").toLowerCase();
