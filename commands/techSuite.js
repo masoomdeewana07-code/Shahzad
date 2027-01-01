@@ -84,7 +84,6 @@ module.exports = {
   name: "sysinfo",
 
   aliases: [
-    "ping",
     "speed",
     "status",
     "envcheck",
