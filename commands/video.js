@@ -50,9 +50,10 @@ module.exports = {
         ).catch(() => {});
       }
 
-      const text =
-        formatSearchList(error.searchResults) ||
-        `Unable to download video right now: ${error.message}\n\n${BOT_SIGNATURE}`;
+      const resultsText = formatSearchList(error.searchResults);
+      const text = resultsText
+        ? `${resultsText}\n\nVideo delivery needs an authorized media provider. Configure ${envname} or YT_DOWNLOAD_API_URL in Railway.`
+        : `Unable to send video: ${error.message}\n\nConfigure ${envname} or YT_DOWNLOAD_API_URL with an authorized provider.\n\n${BOT_SIGNATURE}`;
 
       await sock.sendMessage(jid, { text }, { quoted: msg }).catch(() => {});
     }
