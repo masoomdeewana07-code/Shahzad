@@ -26,8 +26,8 @@
     .section{border-top:1px solid var(--line);padding-top:20px;margin-top:20px}
     h2{font-size:16px;margin:0 0 7px}
     p{color:var(--muted);font-size:13px;line-height:1.55}
-    input{width:100%;padding:15px;margin:12px 0;background:#080e14;border:1px solid #314658;border-radius:12px;color:var(--white);font-size:16px;outline:none}
-    input:focus{border-color:var(--green)}
+    input,select{width:100%;padding:15px;margin:12px 0;background:#080e14;border:1px solid #314658;border-radius:12px;color:var(--white);font-size:16px;outline:none}
+    input:focus,select:focus{border-color:var(--green)}
     button{width:100%;padding:15px;border:0;border-radius:12px;background:var(--green);color:#04130c;font-weight:800;font-size:14px;cursor:pointer}
     button:disabled{opacity:.55;cursor:wait}
     .codebox{display:none;margin-top:16px;padding:16px;border:1px dashed var(--green);border-radius:14px;text-align:center;background:#07150f}
@@ -60,9 +60,12 @@
 
     <section class="section">
       <h2>Connect WhatsApp</h2>
-      <p>Enter your own WhatsApp number with its country calling code. Example: 923001234567. Use digits only.</p>
+      <p>Select your country and enter your WhatsApp number, or leave country detection on and enter the full international number.</p>
       <form id="pairForm">
-        <input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="Country code + WhatsApp number" maxlength="15" required>
+        <select id="country" name="country" aria-label="Country calling code">
+          <option value="auto">Detect country automatically</option>
+        </select>
+        <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="WhatsApp number" maxlength="24" required>
         <button id="submitBtn" type="submit">GENERATE PAIRING CODE</button>
       </form>
       <div id="codeBox" class="codebox">
