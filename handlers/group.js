@@ -1,15 +1,15 @@
 const { readJson } = require("../lib/database");
 const modeStore = require("../lib/modeStore");
 
-function getCurrentMode() {
+function getCurrentMode(sessionId = "") {
   try {
-    return modeStore.getMode();
+    return modeStore.getMode(sessionId);
   } catch (_) {
     return "public";
   }
 }
 
-async function handleGroupUpdate(sock, update) {
+async function handleGroupUpdate(sock, update, sessionId = "") {
   const groupJid = update?.id;
 
   if (
@@ -22,13 +22,14 @@ async function handleGroupUpdate(sock, update) {
 
   const db = readJson("welcome", {});
   const cfg = db && typeof db === "object" ? db[groupJid] : null;
-
   if (!cfg) return;
-  if (getCurrentMode() === "private" && cfg.allowInPrivate !== true) return;
+
+  if (getCurrentMode(sessionId) === "private" && cfg.allowInPrivate !== true) {
+    return;
+  }
 
   const isAdd = update.action === "add";
   const isRemove = update.action === "remove";
-
   if (!isAdd && !isRemove) return;
 
   const enabled = isAdd
@@ -41,7 +42,6 @@ async function handleGroupUpdate(sock, update) {
     if (!participant) continue;
 
     const number = String(participant).split("@")[0].split(":")[0];
-
     const template = isAdd
       ? (cfg.welcomeText || "🌸 Welcome @user to the group!")
       : (cfg.goodbyeText || "👋 Goodbye @user.");
