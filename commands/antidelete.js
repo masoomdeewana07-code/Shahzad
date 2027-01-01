@@ -1,89 +1,85 @@
-const { loadStore, saveStore } = require("../lib/groupGuard");
-const { getScopeKey } = require("../lib/antiDelete");
+const { readJson, writeJson } = require("../lib/database");
 
-function normalizeId(value = "") {
-  return String(value || "").split(":")[0].split("@")[0].replace(/\D/g, "");
-}
-
-function isAdmin(participant) {
-  return participant?.admin === "admin" || participant?.admin === "superadmin";
-}
-
-function normalizeJid(value = "") {
-  return String(value || "").trim().split(":")[0];
+function normalizeJid(jid = "") {
+  return String(jid || "").trim().split(":")[0];
 }
 
 function sameIdentity(a, b) {
-  const left = normalizeJid(a);
-  const right = normalizeJid(b);
-  if (!left || !right) return false;
-  if (left === right) return true;
-  const leftNumber = normalizeId(left);
-  const rightNumber = normalizeId(right);
-  return Boolean(leftNumber && rightNumber && leftNumber === rightNumber);
+  const first = normalizeJid(a);
+  const second = normalizeJid(b);
+  if (first && second && first === second) return true;
+
+  const phoneA = first.split("@")[0].replace(/\D/g, "");
+  const phoneB = second.split("@")[0].replace(/\D/g, "");
+  return Boolean(phoneA && phoneB && phoneA === phoneB);
+}
+
+async function isGroupAdmin(sock, jid, aliases) {
+  const meta = await sock.groupMetadata(jid);
+  const ids = (aliases || []).filter(Boolean);
+
+  if (meta?.owner && ids.some(id => sameIdentity(id, meta.owner))) {
+    return true;
+  }
+
+  return (meta?.participants || []).some(participant => {
+    if (!["admin", "superadmin"].includes(participant?.admin)) return false;
+    return [participant.id, participant.lid, participant.phoneNumber]
+      .filter(Boolean)
+      .some(id => ids.some(alias => sameIdentity(alias, id)));
+  });
 }
 
 module.exports = {
   name: "antidelete",
-  aliases: ["antidel"],
+  aliases: ["antidel", "deletedalert"],
   category: "group",
   groupOnly: true,
-  description: "Enable transparent group notices when messages are deleted",
+  description: "Enable or disable visible group notifications when messages are deleted",
 
   async execute(sock, msg, ctx = {}) {
     const jid = ctx.jid || msg?.key?.remoteJid;
     if (!jid || !jid.endsWith("@g.us")) return;
 
     const send = text => sock.sendMessage(jid, { text }, { quoted: msg });
-    const action = String(ctx.argsText || (ctx.args || []).join(" ") || "status").trim().toLowerCase();
-
-    let meta;
-    try {
-      meta = await sock.groupMetadata(jid);
-    } catch {
-      return send("Unable to read group permissions. Please try again.");
-    }
-
-    const senderAliases = [
+    const aliases = [
       ctx.senderJid,
       ctx.senderAltJid,
+      ...(ctx.senderAliases || []),
       msg?.key?.participant,
       msg?.key?.participantAlt
     ].filter(Boolean);
-    const senderIsAdmin = (meta.participants || []).some(p =>
-      isAdmin(p) && [p.id, p.lid, p.phoneNumber].filter(Boolean)
-        .some(candidate => senderAliases.some(alias => sameIdentity(candidate, alias)))
-    ) || senderAliases.some(alias => sameIdentity(meta.owner || "", alias));
 
-    if (!senderIsAdmin) {
-      return send("Only group admins can change Anti-Delete settings.");
+    try {
+      if (!(await isGroupAdmin(sock, jid, aliases))) {
+        return send("Only group admins can change Anti-Delete settings.");
+      }
+    } catch (error) {
+      console.error("[ANTIDELETE ADMIN CHECK ERROR]", error?.stack || error);
+      return send("Could not verify group admin permissions. Please try again.");
     }
 
-    const store = loadStore();
-    store.antiDelete ||= {};
-    const scope = getScopeKey(ctx.sessionId, jid);
-    const enabled = store.antiDelete[scope] === true;
+    const args = String(ctx.argsText || (ctx.args || []).join(" ")).trim().toLowerCase();
+    const db = readJson("anti_delete", {});
+    const enabled = Boolean(db[jid]);
 
-    if (action === "status") {
+    if (!args || args === "status") {
       return send(
-        `Anti-Delete notices: ${enabled ? "ON" : "OFF"}\n` +
-        "When ON, the bot posts a visible group notice after a delete-for-everyone event.\n" +
-        "Deleted content is not recovered or forwarded privately.\n\n" +
+        "ANTI-DELETE ALERT\n\n" +
+        `Status: ${enabled ? "ON 🟢" : "OFF 🔴"}\n\n` +
+        "When ON, the group receives a visible notice when a message is deleted.\n" +
+        "Deleted message contents are not copied or forwarded.\n\n" +
         "Usage: .antidelete on/off/status"
       );
     }
 
-    if (action !== "on" && action !== "off") {
+    if (!["on", "off"].includes(args)) {
       return send("Usage: .antidelete on/off/status");
     }
 
-    store.antiDelete[scope] = action === "on";
-    saveStore(store);
+    db[jid] = args === "on";
+    writeJson("anti_delete", db);
 
-    return send(
-      action === "on"
-        ? "Anti-Delete notices are ON for this group. Delete events will be announced in the group; content is not recovered."
-        : "Anti-Delete notices are OFF for this group."
-    );
+    return send(`Anti-Delete alerts are now ${db[jid] ? "ON 🟢" : "OFF 🔴"}.`);
   }
 };
