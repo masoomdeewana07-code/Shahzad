@@ -165,7 +165,8 @@ module.exports = {
         "3. Select Link a Device.",
         "4. Enter the pairing code.",
         "",
-        "Never share this code with anyone."
+        "Never share this code with anyone.",
+        ...(isGroup ? ["WARNING: Everyone in this group can see this code."] : [])
       ].join("\n");
 
       // Send the pairing code only to the chat where .pair was used.
